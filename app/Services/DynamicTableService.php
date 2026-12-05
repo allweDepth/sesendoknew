@@ -3,6 +3,7 @@ require_once __DIR__.'/BudgetApprovalService.php';
 require_once __DIR__.'/ContractValueService.php';
 
 require_once __DIR__ . '/JsonResponse.php';
+require_once __DIR__ . '/CrudHistoryService.php';
 require_once __DIR__ . '/FieldValidationException.php';
 require_once __DIR__ . '/BudgetScheduleService.php';
 require_once __DIR__ . '/ProcurementDocumentService.php';
@@ -1338,6 +1339,8 @@ kd_sub_keg → nama_sub_keg
     3️⃣ RESPONSE SUCCESS
     ========================================= */
 
+      $snapshot = CrudHistoryService::hasReplayPolicy($table) ? $this->auditRow($table, $id) : null;
+      $this->logActivity($table, $id, 'insert', null, $snapshot);
       return JsonResponse::success(
         "Data berhasil disimpan",
         [
@@ -1628,6 +1631,13 @@ IGNORE SYSTEM FIELD
 ===================================================== */
 
     return $this->runTransaction(function () use ($table, $primaryKey, $id, $diff, $oldData, $request) {
+      $before = CrudHistoryService::hasReplayPolicy($table) ? $this->auditRow($table, $id) : null;
+      if (CrudHistoryService::hasReplayPolicy($table) && $before !== $oldData) {
+        throw new RuntimeException('Data berubah sejak dimuat. Muat ulang sebelum menyimpan.');
+      }
+      if ($before !== null && (int)($before['is_deleted'] ?? 0) !== 0) {
+        return JsonResponse::error('Data sudah dihapus.');
+      }
 
       /* =========================================
 UPDATE DATA DENGAN DUPLICATE HANDLER
@@ -1674,7 +1684,7 @@ UPDATE DATA DENGAN DUPLICATE HANDLER
 
       if (AsnHistoryService::isHistory($table)) AsnHistoryService::afterHistory($this->db, $table, (int)$id, $oldData);
       if ($table === 'db_asn_pemda_neo') AsnHistoryService::afterMaster($this->db, (int)$id, $oldData);
-      $this->logActivity($table, $id, 'update', $oldData, $diff);
+      $this->logActivity($table, $id, 'update', $before, $before === null ? null : $this->auditRow($table, $id));
 
       return JsonResponse::success("Data berhasil diupdate");
     });
@@ -1717,9 +1727,11 @@ DELETE (FULL IDENTIK LOGIC ASLI)
       }
       if (array_key_exists('tgl_update', $oldData)) $zero['tgl_update'] = date('Y-m-d H:i:s');
       if (array_key_exists('username_update', $oldData)) $zero['username_update'] = $this->user['username'] ?? 'system';
-      $this->db->update($table, $zero, "WHERE `$primaryKey`=?", [$id]);
-      $this->logActivity($table, $id, 'zero-volume', $oldData, $zero);
-      return JsonResponse::success('Baris asal dokumen sebelumnya dipertahankan dengan volume nol.');
+      return $this->runTransaction(function () use ($table, $zero, $primaryKey, $id) {
+        $this->db->update($table, $zero, "WHERE `$primaryKey`=?", [$id]);
+        $this->logActivity($table, $id, 'update');
+        return JsonResponse::success('Baris asal dokumen sebelumnya dipertahankan dengan volume nol.');
+      });
     }
 
     if (in_array($table, ['dpa_neo', 'dppa_neo'], true)) {
@@ -1749,6 +1761,13 @@ DELETE (FULL IDENTIK LOGIC ASLI)
     }
 
     return $this->runTransaction(function () use ($table, $primaryKey, $id, $oldData, $profile) {
+      $before = CrudHistoryService::hasReplayPolicy($table) ? $this->auditRow($table, $id) : null;
+      if (CrudHistoryService::hasReplayPolicy($table) && $before !== $oldData) {
+        throw new RuntimeException('Data berubah sejak dimuat. Muat ulang sebelum menghapus.');
+      }
+      if ($before !== null && (int)($before['is_deleted'] ?? 0) !== 0) {
+        return JsonResponse::error('Data sudah dihapus.');
+      }
       // FIX: tambahkan $profile ke closure
 
       $columns = $this->getTableColumns($table);
@@ -1804,7 +1823,7 @@ DELETE (FULL IDENTIK LOGIC ASLI)
       // var_dump($primaryKey);
       // die();
       if (AsnHistoryService::isHistory($table)) AsnHistoryService::afterHistory($this->db, $table, (int)$id, $oldData);
-      $this->logActivity($table, $id, 'delete', $oldData, null);
+      $this->logActivity($table, $id, 'delete', $before);
       return JsonResponse::success("Data berhasil dihapus");
     });
   }
@@ -2921,53 +2940,34 @@ UTIL: CHECK ACCESS WITH SCOPE
 
     return (bool)$row;
   }
+  private function auditRow(string $table, int|string $id): ?array
+  {
+    return $this->db->query("SELECT * FROM `$table` WHERE id=? FOR UPDATE", [$id])->fetch() ?: null;
+  }
+
   private function logActivity(
     string $table,
     int|string $recordId,
     string $action,
-    $oldData = null,
-    $newData = null
+    ?array $before = null,
+    ?array $after = null
   ): void {
-    try {
-
-      // =====================================
-      // 🔥 SAFE JSON (ANTI CRASH)
-      // =====================================
-      $oldJson = $this->safeJson($oldData);
-      $newJson = $this->safeJson($newData);
-
-      // =====================================
-      // 🔥 LIMIT SIZE (ANTI DB ERROR)
-      // =====================================
-      if ($oldJson && strlen($oldJson) > 10000) {
-        $oldJson = substr($oldJson, 0, 10000) . '...[TRUNCATED]';
-      }
-
-      if ($newJson && strlen($newJson) > 10000) {
-        $newJson = substr($newJson, 0, 10000) . '...[TRUNCATED]';
-      }
-
-      // =====================================
-      // 🔥 INSERT (PASTI AMAN)
-      // =====================================
-      $this->db->insert('log_activity', [
-        'table_name' => $table,
-        'record_id'  => $recordId,
-        'action'     => $action,
-        'old_data'   => $oldJson,
-        'new_data'   => $newJson,
-        'username'   => $this->user['username'] ?? 'system',
-        'ip_address' => $_SERVER['REMOTE_ADDR'] ?? null,
-        'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? null,
-        'created_at' => date('Y-m-d H:i:s')
-      ]);
-    } catch (Throwable $e) {
-
-      // =====================================
-      // 🔥 HARD FAIL-SAFE (JANGAN GANGGU FLOW UTAMA)
-      // =====================================
-      error_log("LOG ACTIVITY ERROR: " . $e->getMessage());
-    }
+    // log_activity uses numeric IDs. Do not coerce code-based keys or record messages.
+    if (CrudHistoryService::isMessageTable($table) || !ctype_digit((string)$recordId)) return;
+    $json = static function (?array $row): ?string {
+      if ($row === null) return null;
+      $value = json_encode($row, JSON_UNESCAPED_UNICODE);
+      return $value !== false && strlen($value) <= 1048576 ? $value : null;
+    };
+    $this->db->insert('log_activity', [
+      'table_name' => $table,
+      'record_id' => $recordId,
+      'action' => $action,
+      'old_data' => $json($before),
+      'new_data' => $json($after),
+      'username' => mb_substr((string)($this->user['username'] ?? 'system'), 0, 100),
+      'created_at' => date('Y-m-d H:i:s'),
+    ]);
   }
   /* =========================================================
 UTIL: CEK APAKAH TABEL ADA
@@ -5811,64 +5811,6 @@ AND is_deleted = 0
     // DEFAULT = TABLE
     return 'table';
   }
-  private function normalizeForLog($data, $depth = 0)
-  {
-    // batas recursion
-    if ($depth > 5) {
-      return '[MAX_DEPTH]';
-    }
-
-    // null / scalar aman
-    if (is_null($data) || is_scalar($data)) {
-      return $data;
-    }
-
-    // object → convert ke array
-    if (is_object($data)) {
-      $data = (array)$data;
-    }
-
-    // array → recursive sanitize
-    if (is_array($data)) {
-      $clean = [];
-
-      foreach ($data as $key => $value) {
-
-        // skip resource / closure
-        if (is_resource($value) || $value instanceof Closure) {
-          continue;
-        }
-
-        $clean[$key] = $this->normalizeForLog($value, $depth + 1);
-      }
-
-      return $clean;
-    }
-
-    // fallback
-    return (string)$data;
-  }
-  private function safeJson($data)
-  {
-    if (empty($data)) return null;
-
-    try {
-
-      $normalized = $this->normalizeForLog($data);
-
-      $json = json_encode(
-        $normalized,
-        JSON_UNESCAPED_UNICODE |
-          JSON_PARTIAL_OUTPUT_ON_ERROR
-      );
-
-      return $json !== false ? $json : null;
-    } catch (Throwable $e) {
-      return null; // HARD SAFE
-    }
-  }
-  // //
-
   private function insertJson(string $table, array $request): string
   {
     // =====================================
@@ -5991,6 +5933,7 @@ AND is_deleted = 0
           $header = array_intersect_key($header, array_flip($this->getTableColumns($table)));
           $this->db->update($table, $header, "WHERE `$primaryKey` = ?", [$id]);
         }
+        $this->logActivity($table, $id, 'update');
         $this->db->commit();
       } catch (Throwable $e) {
         $this->db->rollback();

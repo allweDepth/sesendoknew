@@ -746,7 +746,7 @@ AMBIL LIMIT TERBARU DARI NAVBAR
 
 		DialogEngine.show({
 			title: "Konfirmasi Hapus",
-			message: `Yakin ingin menghapus <b>${label}</b>?`,
+			message: `Yakin ingin menghapus ${label}?`,
 			icon: "trash red",
 			approveText: "Ya, Hapus",
 			cancelText: "Batal",

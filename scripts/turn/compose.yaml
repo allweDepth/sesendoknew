@@ -1,0 +1,15 @@
+name: sesendok-turn
+services:
+  coturn:
+    image: coturn/coturn:4.19.2
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      DETECT_EXTERNAL_IP: "yes"
+      DETECT_RELAY_IP: "yes"
+    volumes:
+      - ./coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - ./coturn/tls:/etc/coturn/tls:ro
+    tmpfs:
+      - /var/lib/coturn:uid=65534,gid=65534,mode=0700
+    command: ["-c", "/etc/coturn/turnserver.conf"]

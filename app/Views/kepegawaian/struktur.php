@@ -182,8 +182,8 @@ $scopeOpd = $scopeOpd ?? ''; ?>
           load();
         }
       }
-    })).on('click.struktur', '.hapus-struktur', function() {
-      if (!confirm('Akhiri masa berlaku jabatan ini hari ini? Riwayat SK tetap disimpan.')) return;
+    })).on('click.struktur', '.hapus-struktur', async function() {
+      if (!await DialogEngine.ask('Akhiri masa berlaku jabatan ini hari ini? Riwayat SK tetap disimpan.', { title: 'Akhiri masa jabatan', approveText: 'Akhiri' }) || !this.isConnected) return;
       Ajax.request({
         url: '/kepegawaian/struktur/delete',
         method: 'POST',

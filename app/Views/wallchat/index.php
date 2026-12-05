@@ -13,9 +13,7 @@
     align-items: center
   }
 
-  .composer-card,
-  .social-post,
-  .inbox-card {
+  .social-post {
     background: #fff;
     border: 1px solid #e4ebf1;
     border-radius: 16px;
@@ -24,12 +22,25 @@
     box-shadow: 0 8px 28px rgba(22, 45, 70, .07)
   }
 
-  .composer-trigger {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    cursor: pointer
-  }
+  .ui.modal.wall-post-modal { overflow: visible; border-top: 3px solid var(--workspace-accent); }
+  .wall-post-modal [hidden] { display: none !important; }
+  .wall-post-modal .wall-post-tools.two.fields { align-items: flex-start; }
+  #wallAttachmentHint { display: block; margin-top: 6px; }
+  .wall-hero { gap: 16px; }
+  .wall-hero > .ui.button { flex: none; margin: 0; }
+  .social-comment-actions { display: flex; gap: 4px; margin-inline-start: auto; }
+  .social-comment-actions .ui.button { margin: 0; }
+  #wallEditPreview, .wall-file-preview.ui.segment { background: var(--workspace-bg); color: var(--workspace-text); border-color: var(--workspace-line); }
+  .wall-edit-file-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .wall-edit-file-actions > .ui.button { margin: 0; }
+  .wall-edit-file-status { margin-top: 6px; color: var(--workspace-muted); overflow-wrap: anywhere; }
+  #wallEditPreview:empty { display: none; }
+  #wallEditPreview.is-pending-removal { opacity: .55; }
+  #wallEditPreview img, #wallEditPreview video { display: block; max-width: 100%; max-height: 240px; margin: 0 auto; border-radius: 8px; }
+  .wall-file-preview { margin: 0 0 14px; }
+  .wall-file-preview img, .wall-file-preview video { display: block; max-width: 100%; max-height: 240px; margin: 10px 0; border-radius: 8px; }
+  .wall-file-preview .wall-file-info { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+  .wall-file-preview .wall-file-info button { margin-inline-start: auto; }
 
   .social-avatar,
   .mini-avatar {
@@ -106,36 +117,21 @@
     margin: 3px 0
   }
 
-  .theme-ocean {
-    border-top: 5px solid #2185d0
-  }
+  .theme-ocean { --wall-accent: #2185d0; --wall-tint: #ecf7ff; --wall-glow: #b5def5; }
+  .theme-sunset { --wall-accent: #c65316; --wall-tint: #fff4ed; --wall-glow: #ffcbb0; }
+  .theme-forest { --wall-accent: #2f815b; --wall-tint: #edf8f0; --wall-glow: #bce7ca; }
+  .theme-midnight { --wall-accent: #6d55bd; --wall-tint: #f4efff; --wall-glow: #d9cdfb; }
 
-  .theme-sunset {
-    border-top: 5px solid #f2711c
+  .social-post {
+    border-top: 4px solid var(--wall-accent, #d1e0ed);
+    background: radial-gradient(ellipse at 100% 0, var(--wall-glow, transparent), transparent 58%),
+      linear-gradient(var(--wall-tint, #fff), #fff 230px);
   }
+  .social-post .social-avatar { background: var(--wall-accent, #26689e); }
+  .social-post .post-media img, .social-post .post-media video { box-shadow: 0 6px 20px #162d4629; }
+  .social-post .post-media a.download-wall-file { max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+  .social-post [hidden] { display: none !important; }
 
-  .theme-forest {
-    border-top: 5px solid #21ba45
-  }
-
-  .theme-midnight {
-    border-top: 5px solid #6435c9
-  }
-
-  .private-message-card {
-    padding: 12px !important;
-    border-radius: 12px !important
-  }
-
-  @media(max-width:700px) {
-    .wall-hero {
-      display: block
-    }
-
-    .wall-hero button {
-      margin-top: 12px
-    }
-  }
 </style>
 <div class="ui container wall-shell">
   <div id="wallView">
@@ -143,93 +139,86 @@
       <div><small>RUANG KOLABORASI OPD</small>
         <h2><i class="comments icon"></i> Wall</h2>
         <p>Bagikan kabar pekerjaan dan media kepada tim OPD.</p>
-      </div><button class="ui teal button" id="btnOpenInbox"><i class="inbox icon"></i>Pesan Pribadi</button>
-    </section>
-    <section class="composer-card">
-      <div class="composer-trigger" id="openComposer">
-        <div class="social-avatar"><?= strtoupper(substr($_SESSION['user']['nama'] ?? 'U', 0, 1)) ?></div>
-        <div class="ui fluid input"><input readonly placeholder="Bagikan informasi kepada tim…"></div>
       </div>
-      <form class="ui form" id="formPost" enctype="multipart/form-data" style="display:none;margin-top:14px"><textarea
-          name="content" required maxlength="5000" rows="4" placeholder="Apa yang ingin Anda sampaikan?"></textarea>
-        <div class="three fields">
-          <div class="field"><label>Gambar/video (maks. 3 MB)</label><input type="file" name="file"
-              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"></div>
-          <div class="field"><label>Tema</label><select class="ui dropdown" name="theme">
-              <option value="default">Minimal</option>
-              <option value="ocean">Ocean</option>
-              <option value="sunset">Sunset</option>
-              <option value="forest">Forest</option>
-              <option value="midnight">Midnight</option>
-            </select></div>
-          <div class="field"><label>&nbsp;</label><button class="ui fluid primary button"><i
-                class="send icon"></i>Publikasikan</button></div>
-        </div>
-      </form>
+      <button type="button" class="ui inverted icon button" id="openComposer" aria-haspopup="dialog" aria-controls="wallPostModal"
+        title="Buat posting" aria-label="Buat posting"><i class="edit outline icon" aria-hidden="true"></i></button>
     </section>
     <main id="feedContainer"><?php include __DIR__ . '/feed_partial.php'; ?></main>
   </div>
-  <section class="inbox-card" id="inboxView" style="display:none">
-    <div class="ui clearing segment"><button class="ui left floated basic button" id="btnBackToWall"><i
-          class="arrow left icon"></i>Kembali ke Wall</button><button class="ui right floated primary button"
-        id="btnComposePrivate"><i class="edit icon"></i>Tulis Pesan</button></div>
-    <h3 class="ui dividing header"><i class="shield alternate icon"></i>Pesan Pribadi Terenkripsi</h3>
-    <div class="ui relaxed divided list"><?php foreach (($messages ?? []) as $message): ?><div
-          class="item private-message-card" data-message-id="<?= (int)$message['id'] ?>"><i
-            class="large envelope outline middle aligned icon"></i>
-          <div class="content">
-            <div class="header"><?= htmlspecialchars($message['pengirim']) ?> →
-              <?= htmlspecialchars($message['penerima']) ?> <?php if (!empty($message['is_ephemeral'])): ?><span
-                  class="ui mini orange label">sementara</span><?php endif; ?></div>
-            <div class="description"><?= nl2br(htmlspecialchars($message['content'])) ?></div>
-            <?php if (!empty($message['attachment_path'])): ?><a class="ui mini basic button"
-                href="<?= app_url('/wallchat/private/file?id=' . (int)$message['id']) ?>"><i
-                  class="paperclip icon"></i><?= htmlspecialchars($message['attachment_name']) ?></a><?php endif; ?><button
-              class="ui mini basic green button btnReadPrivate" data-id="<?= (int)$message['id'] ?>">Sudah
-              dibaca</button><button class="ui mini basic red button btnDeletePrivate"
-              data-id="<?= (int)$message['id'] ?>">Hapus</button>
-          </div>
-        </div><?php endforeach; ?><?php if (empty($messages)): ?><div class="ui message">Belum ada pesan pribadi.</div>
-      <?php endif; ?></div>
-  </section>
 </div>
-<div class="ui modal" id="modalPrivateMessage"><i class="close icon"></i>
-  <div class="header"><i class="lock icon"></i>Kirim Pesan Pribadi</div>
+<div class="ui small modal workspace-notice-modal wall-post-modal" id="wallPostModal" role="dialog" aria-labelledby="wallPostTitle">
+  <div class="header" id="wallPostTitle">Buat posting</div>
   <div class="content">
-    <form class="ui form" id="formPrivateMessage" enctype="multipart/form-data">
-      <div class="required field"><label>Penerima</label><select class="ui fluid search dropdown" name="receiver_id"
-          required>
-          <option value="">Pilih user</option>
-          <?php foreach (($users ?? []) as $u): if ((int)$u['id'] === (int)$_SESSION['user']['id']) continue; ?><option
-              value="<?= (int)$u['id'] ?>"><?= htmlspecialchars($u['nama']) ?></option><?php endforeach; ?>
-        </select></div>
-      <div class="required field"><label>Pesan</label><textarea name="content" required maxlength="5000"
-          rows="4"></textarea></div>
-      <div class="two fields">
-        <div class="field"><label>Lampiran (maks. 3 MB)</label><input type="file" name="file"
-            accept="image/*,video/mp4,video/webm,.pdf,.docx,.xlsx"></div>
-        <div class="field"><label>Privasi</label>
-          <div class="ui toggle checkbox"><input type="checkbox" name="is_ephemeral" value="1"><label>Hapus setelah
-              dibaca</label></div>
+      <form class="ui form" id="formPost" enctype="multipart/form-data">
+        <div class="field">
+          <label for="wallPostText">Isi posting</label>
+          <textarea id="wallPostText" name="content" maxlength="5000" rows="3" placeholder="Bagikan kabar kegiatan…"></textarea>
         </div>
-      </div><button class="ui primary button"><i class="send icon"></i>Kirim Aman</button>
-    </form>
+        <div class="ui segment wall-file-preview" id="wallFilePreview" hidden>
+          <div class="wall-file-info">
+            <i class="paperclip icon" aria-hidden="true"></i><span id="wallFileName"></span>
+            <button type="button" class="ui mini basic icon button" id="removeWallFile" aria-label="Lepas lampiran" title="Lepas lampiran"><i class="times icon" aria-hidden="true"></i></button>
+          </div>
+          <img id="wallPreviewImage" alt="Pratinjau gambar" hidden>
+          <video id="wallPreviewVideo" controls playsinline preload="metadata" aria-label="Pratinjau video" hidden></video>
+        </div>
+        <div class="two fields wall-post-tools">
+          <div class="field">
+            <label for="wallPostTheme">Tema</label>
+            <select id="wallPostTheme" class="ui fluid selection dropdown" name="theme">
+              <option value="ocean">Ocean (biru)</option><option value="default">Minimal</option>
+              <option value="sunset">Sunset</option><option value="forest">Forest</option><option value="midnight">Midnight</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="wallPostFile">Gambar, video, atau dokumen</label>
+            <input type="file" id="wallPostFile" name="file" hidden aria-describedby="wallAttachmentHint"
+              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,.pdf,.docx,.xlsx">
+            <button type="button" class="ui basic labeled icon button" id="chooseWallFile" aria-describedby="wallAttachmentHint"><i class="paperclip icon" aria-hidden="true"></i>Pilih lampiran</button>
+            <small id="wallAttachmentHint">JPG, PNG, WebP, MP4, WebM, PDF, DOCX, atau XLSX · maks. 3 MB</small>
+          </div>
+        </div>
+        <p class="ui small negative message" id="wallPostFeedback" role="status" hidden></p>
+      </form>
+  </div>
+  <div class="actions">
+    <button type="button" class="ui cancel labeled icon button"><i class="times icon" aria-hidden="true"></i>Batal</button>
+    <button type="submit" form="formPost" class="ui primary labeled icon button" id="publishWallPost"><i class="paper plane icon" aria-hidden="true"></i>Publikasikan</button>
   </div>
 </div>
-<div class="ui small modal" id="editPostModal">
-  <div class="header">Edit Posting</div>
+<div class="ui small modal workspace-notice-modal wall-post-modal" id="editPostModal" role="dialog" aria-labelledby="wallEditTitle">
+  <div class="header" id="wallEditTitle">Edit posting</div>
   <div class="content">
-    <form class="ui form" id="editPostForm"><input type="hidden" name="id">
-      <div class="required field"><label>Isi posting</label><textarea name="content" required maxlength="5000"
-          rows="5"></textarea></div><select class="ui dropdown" name="theme">
-        <option value="default">Minimal</option>
-        <option value="ocean">Ocean</option>
-        <option value="sunset">Sunset</option>
-        <option value="forest">Forest</option>
-        <option value="midnight">Midnight</option>
-      </select>
+    <form class="ui form" id="editPostForm" enctype="multipart/form-data">
+      <input type="hidden" name="id">
+      <div class="field">
+        <label for="wallEditText">Isi posting</label>
+        <textarea id="wallEditText" name="content" maxlength="5000" rows="3"></textarea>
+      </div>
+      <div class="field" id="wallEditThemeField">
+        <label for="wallEditTheme">Tema</label>
+        <select id="wallEditTheme" class="ui fluid selection dropdown" name="theme">
+          <option value="ocean">Ocean (biru)</option><option value="default">Minimal</option>
+          <option value="sunset">Sunset</option><option value="forest">Forest</option><option value="midnight">Midnight</option>
+        </select>
+      </div>
+      <div id="wallEditAttachment" class="field" hidden>
+        <label id="wallEditAttachmentLabel">Lampiran</label>
+        <input type="file" id="wallEditFile" name="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,.pdf,.docx,.xlsx" hidden>
+        <input type="hidden" name="remove_attachment" value="0">
+        <div id="wallEditPreview" class="ui segment" aria-labelledby="wallEditAttachmentLabel"></div>
+        <div class="wall-edit-file-actions">
+          <button type="button" class="ui basic labeled icon button" id="chooseWallEditFile"><i class="paperclip icon" aria-hidden="true"></i><span>Pilih lampiran</span></button>
+          <button type="button" class="ui red basic labeled icon button" id="removeWallEditFile"><i class="trash alternate outline icon" aria-hidden="true"></i>Hapus lampiran</button>
+          <button type="button" class="ui basic labeled icon button" id="resetWallEditFile" hidden><i class="undo icon" aria-hidden="true"></i>Batalkan perubahan lampiran</button>
+        </div>
+        <p class="wall-edit-file-status" id="wallEditFileStatus" role="status">Maks. 3 MB</p>
+      </div>
     </form>
+    <p id="wallEditFeedback" class="ui small negative message" role="status" hidden></p>
   </div>
-  <div class="actions"><button class="ui deny button">Batal</button><button class="ui primary button"
-      id="savePostEdit">Simpan</button></div>
+  <div class="actions">
+    <button type="button" class="ui cancel labeled icon button"><i class="times icon" aria-hidden="true"></i>Batal</button>
+    <button type="submit" form="editPostForm" class="ui primary labeled icon button" id="savePostEdit"><i class="save icon" aria-hidden="true"></i>Simpan</button>
+  </div>
 </div>

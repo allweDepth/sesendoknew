@@ -197,7 +197,7 @@ class LaporanKeuanganModule {
 	async importBalances(input) {
 		const file = input.files?.[0];
 		if (!file) return;
-		if (!window.confirm("Impor akan mengganti seluruh saldo Neraca aktif untuk OPD dan tahun ini. Lanjutkan?")) {
+		if (!await DialogEngine.ask("Impor akan mengganti seluruh saldo Neraca aktif untuk OPD dan tahun ini.", { title: "Impor saldo Neraca", approveText: "Impor" })) {
 			input.value = "";
 			return;
 		}

@@ -250,89 +250,12 @@ class ResetTabelController extends Controller
 
   public function backup()
   {
-    // ======================================================
-    // CEK LOGIN USER
-    // ======================================================
     $this->checkAuth();
-
     $user = Auth::user();
-    if ($user['type_user'] === 'admin_wilayah') {
-      $this->downloadRegionalBackup((string)($user['kd_wilayah'] ?? ''));
-      return;
-    }
-
-    // ======================================================
-    // AMBIL INSTANCE DATABASE
-    // ======================================================
-    $db = DB::getInstance();
-
-    // ======================================================
-    // AMBIL DAFTAR TABEL
-    // ======================================================
-    $tables = $db->query("SHOW TABLES")->fetchAll(PDO::FETCH_COLUMN);
-
-    // ======================================================
-    // SET HEADER DOWNLOAD SQL
-    // ======================================================
-    header('Content-Type: application/sql');
-    header('Content-Disposition: attachment; filename=backup_' . date('Ymd_His') . '.sql');
-
-    // ======================================================
-    // LOOP SETIAP TABEL
-    // ======================================================
-    foreach ($tables as $table) {
-
-      // ==================================================
-      // AMBIL CREATE TABLE
-      // ==================================================
-      $create = $db->query("SHOW CREATE TABLE `$table`")->fetch();
-
-      // tulis struktur tabel
-      echo $create['Create Table'] . ";\n\n";
-
-      // ==================================================
-      // AMBIL DATA TABEL DENGAN STREAMING
-      // ==================================================
-      $stmt = $db->query("SELECT * FROM `$table`");
-
-      // ==================================================
-      // LOOP BARIS DATA
-      // ==================================================
-      while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-
-        // ==================================================
-        // ESCAPE VALUE
-        // ==================================================
-        $values = array_map(function ($v) {
-
-          // jika null
-          if ($v === null) {
-            return "NULL";
-          }
-
-          // escape string
-          return "'" . addslashes($v) . "'";
-        }, array_values($row));
-
-        // ==================================================
-        // CETAK QUERY INSERT
-        // ==================================================
-        echo "INSERT INTO `$table` VALUES (" . implode(",", $values) . ");\n";
-      }
-
-      // ==================================================
-      // JEDA ANTAR TABEL
-      // ==================================================
-      echo "\n\n";
-    }
-
-    // ======================================================
-    // AKHIR SCRIPT
-    // ======================================================
-    exit;
+    $this->downloadBackup($user['type_user'] === 'admin_wilayah' ? (string)($user['kd_wilayah'] ?? '') : null);
   }
 
-  private function downloadRegionalBackup(string $region): void
+  private function downloadBackup(?string $region): void
   {
     require_once __DIR__.'/../Services/RegionalSqlBackupService.php';
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
@@ -347,7 +270,8 @@ class ResetTabelController extends Controller
       RegionalSqlBackupService::export($region, $file);
       $size = ftell($file);
       rewind($file);
-      $filename = 'backup_wilayah_'.$region.'_'.date('Ymd_His').'.sql';
+      $prefix = $region === null ? 'backup_tabel_' : 'backup_wilayah_'.$region.'_';
+      $filename = $prefix.date('Ymd_His').'.sql';
       // The front controller rewrites relative links in HTML responses.
       if (ob_get_level() > 0) ob_end_clean();
       header('Content-Type: application/sql');
@@ -359,9 +283,9 @@ class ResetTabelController extends Controller
       http_response_code(403);
       echo $error->getMessage();
     } catch (Throwable $error) {
-      error_log('Backup SQL wilayah gagal: '.$error->getMessage());
+      error_log('Backup SQL gagal: '.$error->getMessage());
       http_response_code(500);
-      echo 'Backup SQL wilayah gagal dibuat.';
+      echo 'Backup SQL gagal dibuat.';
     } finally {
       fclose($file);
     }

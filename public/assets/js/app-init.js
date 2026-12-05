@@ -310,6 +310,15 @@ $(document).ready(function () {
 		});
 	});
 
+	$(document).on("submit", "[data-crud-replay]", async function (event) {
+		event.preventDefault();
+		const undo = this.elements.direction.value === "undo";
+		const label = undo ? "Undo" : "Redo";
+		if (await DialogEngine.ask(`Jalankan ${label} untuk transaksi ini?`, {
+			title: label + " transaksi", approveText: label,
+		}) && this.isConnected) HTMLFormElement.prototype.submit.call(this);
+	});
+
 	$(document).on("click", ".message-close", function () {
 		$(this).closest(".message").transition("fade");
 	});

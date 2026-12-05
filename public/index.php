@@ -64,7 +64,7 @@ if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_byt
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: SAMEORIGIN');
 header('Referrer-Policy: strict-origin-when-cross-origin');
-header("Permissions-Policy: camera=(), microphone=(), geolocation=(self)");
+header("Permissions-Policy: camera=(self), microphone=(self), geolocation=(self)");
 $mapsSearchSettings = require __DIR__ . '/../config/maps.php';
 $mapsSearchParts = parse_url($mapsSearchSettings['search_endpoint']);
 $mapsSearchOrigin = '';

@@ -6,13 +6,13 @@
     <p><?= htmlspecialchars($user['nama_org'] ?? 'Pemerintah Daerah') ?></p>
     <span class="ui label dashboard-year"><i class="calendar outline icon" aria-hidden="true"></i>Tahun anggaran <?= $year ?></span>
   </div>
-  <?php if (!$compactMessenger): ?><a class="ui button dash-link" href="/wallchat" data-spa="server" data-title="Pesan/Messenger"><i class="comments outline icon" aria-hidden="true"></i>Messenger</a><?php endif; ?>
+  <?php if (!$compactMessenger): ?><a class="ui button dash-link" href="/pesan-pribadi" data-spa="client" data-title="Pesan Pribadi"><i class="comments outline icon" aria-hidden="true"></i>Pesan Pribadi</a><?php endif; ?>
 </section>
 <?php if($compactMessenger): ?>
 <div class="ui sticky dashboard-messenger-notice">
   <div class="ui small icon info message">
     <i class="bell outline icon"></i>
-    <div class="content"><span data-messenger-notification><?= !empty($dashboardStatus['unread']) ? (int)$dashboardStatus['unread'].' pesan belum dibaca.' : 'Belum ada pesan baru.' ?></span> <a href="<?= app_url('/wallchat') ?>" data-spa="server">Buka Messenger</a></div>
+    <div class="content"><span data-messenger-notification><?= !empty($dashboardStatus['unread']) ? (int)$dashboardStatus['unread'].' pesan belum dibaca.' : 'Belum ada pesan baru.' ?></span> <a href="<?= app_url('/pesan-pribadi') ?>" data-spa="client">Buka Pesan Pribadi</a></div>
   </div>
 </div>
 <?php endif; ?>
@@ -33,7 +33,7 @@
   </div>
   <a class="ui small basic button" href="<?= app_url('/pengaturan') ?>" data-spa="server"><i class="calendar alternate outline icon"></i>Lihat Jadwal</a>
 </section>
-<?php else: ?><section class="ui segment dash-panel messenger-card"><span class="eyebrow">PUSAT AKTIVITAS</span><h3><i class="comments outline icon"></i> Messenger</h3><p>Koordinasikan koreksi dokumen, pagu, dan tindak lanjut tanpa keluar dari ruang kerja.</p><div class="quick-chat"><i class="user circle icon"></i><div><b>Ruang koordinasi OPD</b><small>Status pesan dan percakapan tersedia real-time.</small></div><span class="ui green empty circular label"></span></div><a class="ui fluid teal button" href="/wallchat" data-spa="server">Lihat percakapan <i class="arrow right icon"></i></a></section><?php endif; ?></div></div>
+<?php else: ?><section class="ui segment dash-panel messenger-card"><span class="eyebrow">PUSAT AKTIVITAS</span><h3><i class="comments outline icon"></i> Messenger</h3><p>Koordinasikan koreksi dokumen, pagu, dan tindak lanjut tanpa keluar dari ruang kerja.</p><div class="quick-chat"><i class="user circle icon"></i><div><b>Ruang koordinasi OPD</b><small>Status pesan dan percakapan tersedia real-time.</small></div><span class="ui green empty circular label"></span></div><a class="ui fluid teal button" href="/pesan-pribadi" data-spa="client">Lihat percakapan <i class="arrow right icon"></i></a></section><?php endif; ?></div></div>
 <section class="ui segment dash-panel workflow">
   <h3>Akses cepat</h3>
   <div class="workflow-steps">

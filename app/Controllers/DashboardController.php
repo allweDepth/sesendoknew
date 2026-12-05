@@ -3,6 +3,8 @@ require_once __DIR__.'/../Core/Auth.php';
 require_once __DIR__.'/../Core/DB.php';
 require_once __DIR__.'/../Services/BudgetScheduleService.php';
 require_once __DIR__.'/../Services/JsonResponse.php';
+require_once __DIR__ . '/../Services/WallchatDeviceService.php';
+
 class DashboardController extends Controller {
  public function index(){
   if(!Auth::check()){header('Location: '.app_url('/'));exit;}$u=Auth::scopedUser();$db=DB::getInstance();$year=(int)($u['tahun']??date('Y'));$module=preg_replace('/[^a-z_]/','',(string)($_GET['mod']??'utama'))?:'utama';
@@ -40,7 +42,15 @@ class DashboardController extends Controller {
   if($stages){$all=BudgetScheduleService::statuses(DB::getInstance(),$user);foreach($stages as $stage)$schedules[$stage]=$all[$stage];}
   $unread=null;
   if(in_array($module,['perencanaan','penganggaran'],true)){
-   $unread=(int)(DB::getInstance()->query("SELECT COUNT(*) total FROM wallchat WHERE receiver_id=? AND type='private' AND is_deleted=0 AND deleted_by_receiver=0 AND read_at IS NULL",[(int)($user['id']??0)])->fetch()['total']??0);
+   $db=DB::getInstance();
+   $device=new WallchatDeviceService($db);
+   $account=$device->account((int)($user['id']??0));
+   $unread=$account && $device->verified($account) ? (int)$db->query(
+    'SELECT COUNT(*) FROM wallchat_private WHERE receiver_id=? AND receiver_device_epoch=?
+     AND is_deleted=0 AND deleted_by_receiver=0 AND read_at IS NULL
+     AND (expires_at IS NULL OR expires_at>UTC_TIMESTAMP(6))',
+    [(int)$account['id'],(int)$account['message_device_epoch']]
+   )->fetchColumn() : 0;
   }
   return ['schedules'=>$schedules,'unread'=>$unread];
  }

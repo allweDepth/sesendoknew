@@ -49,28 +49,40 @@ final class RegionalSqlBackupService
     ];
 
     /** @param resource $output */
-    public static function export(string $region, $output): void
+    public static function export(?string $region, $output): void
     {
-        if (!preg_match('/^\d+(?:\.\d+)*$/D', $region) || !preg_match('/[1-9]/', $region)) {
+        if ($region !== null && (!preg_match('/^\d+(?:\.\d+)*$/D', $region) || !preg_match('/[1-9]/', $region))) {
             throw new InvalidArgumentException('Kode wilayah akun tidak valid.');
         }
 
         $db = DB::getInstance();
         $available = $db->query("SHOW FULL TABLES WHERE Table_type='BASE TABLE'")->fetchAll(PDO::FETCH_COLUMN);
-        $tables = array_intersect($available, array_merge(self::SCOPED_TABLES, array_keys(self::PARENTS)));
+        $tables = $region === null ? $available
+            : array_intersect($available, [...self::SCOPED_TABLES, ...array_keys(self::PARENTS), 'wallchat']);
 
         $db->query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
         $db->begin();
         try {
-            self::write($output, "-- Backup SQL wilayah $region\n"
-                ."-- Data seluruh OPD dan tahun untuk wilayah ini.\n"
-                ."-- Impor ke database kosong. Referensi bersama, akun login, dan file unggahan disediakan terpisah.\n\n"
+            $description = $region === null
+                ? "-- Backup semua tabel aplikasi.
+-- View, trigger, routine dan event tersedia pada backup portabel CLI.
+"
+                : "-- Backup SQL wilayah $region. Data seluruh OPD dan tahun.
+"
+                    ."-- Wall mencakup posting wilayah ini dan komentarnya dari pengguna wilayah yang sama.
+"
+                    ."-- Referensi bersama, akun, pesan pribadi, grup, dan file Wall disediakan terpisah.
+";
+            self::write($output, $description."-- Impor ke database kosong.
+
+"
                 ."SET NAMES utf8mb4;\n"
                 ."SET @BACKUP_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO';\n"
                 ."SET @BACKUP_FK_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0;\n\n");
 
             foreach ($tables as $table) {
-                $ddl = $db->query("SHOW CREATE TABLE `$table`")->fetch()['Create Table'];
+                $quotedTable = self::identifier($table);
+                $ddl = $db->query("SHOW CREATE TABLE $quotedTable")->fetch()['Create Table'];
                 $ddl = preg_replace('/^CREATE TABLE /', 'CREATE TABLE IF NOT EXISTS ', $ddl);
                 self::write($output, $ddl.";\n\n");
             }
@@ -82,10 +94,11 @@ final class RegionalSqlBackupService
                      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND IS_GENERATED='NEVER' ORDER BY ORDINAL_POSITION",
                     [$table]
                 )->fetchAll(PDO::FETCH_KEY_PAIR);
-                $names = implode(', ', array_map(fn($name) => '`'.str_replace('`', '``', $name).'`', array_keys($columns)));
-                $where = self::scope($table, 'item', $available);
-                $sql = "SELECT $names FROM `$table` AS item WHERE $where";
-                $insert = "INSERT INTO `$table` ($names) VALUES ";
+                $quotedTable = self::identifier($table);
+                $names = implode(', ', array_map([self::class, 'identifier'], array_keys($columns)));
+                $where = $region === null ? '1=1' : self::scope($table, 'item', $available);
+                $sql = "SELECT $names FROM $quotedTable AS item WHERE $where";
+                $insert = "INSERT INTO $quotedTable ($names) VALUES ";
                 $batch = '';
                 foreach ($db->streamRows($sql, array_fill(0, substr_count($where, '?'), $region)) as $row) {
                     $values = [];
@@ -111,6 +124,16 @@ final class RegionalSqlBackupService
 
     private static function scope(string $table, string $alias, array $available, int $depth = 0): string
     {
+        if ($table === 'wallchat') {
+            if (!in_array('user_sesendok_biila', $available, true)) return '0=1';
+            return "$alias.type IN ('status','comment')
+                AND EXISTS (SELECT 1 FROM user_sesendok_biila author
+                    WHERE author.id=$alias.user_id AND BINARY author.kd_wilayah=BINARY ?)
+                AND ($alias.type='status' OR EXISTS (
+                    SELECT 1 FROM wallchat post JOIN user_sesendok_biila author ON author.id=post.user_id
+                    WHERE post.id=$alias.parent_id AND post.type='status' AND BINARY author.kd_wilayah=BINARY ?
+                ))";
+        }
         $where = in_array($table, self::SCOPED_TABLES, true) ? ["BINARY $alias.kd_wilayah = BINARY ?"] : [];
         if (isset(self::PARENTS[$table])) {
             [$column, $parent] = self::PARENTS[$table];
@@ -120,6 +143,11 @@ final class RegionalSqlBackupService
             $where[] = "EXISTS (SELECT 1 FROM `$parent` AS $parentAlias WHERE $parentAlias.id=$alias.`$column` AND $scope)";
         }
         return implode(' AND ', $where);
+    }
+
+    private static function identifier(string $name): string
+    {
+        return '`'.str_replace('`', '``', $name).'`';
     }
 
     private static function literal($value, string $type): string

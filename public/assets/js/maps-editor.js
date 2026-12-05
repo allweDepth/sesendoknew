@@ -268,9 +268,9 @@
       stopDrawing(); selectFeature(features.length - 1);
     }
 
-    function close(force = false) {
+    async function close(force = false) {
       if (busy) return;
-      if (active && !force && !window.confirm("Tutup editor dan abaikan perubahan SHP yang belum disimpan?")) return;
+      if (active && !force && !await DialogEngine.ask("Tutup editor dan abaikan perubahan SHP yang belum disimpan?")) return;
       stopDrawing(); preview.remove(); handles.remove(); draft.remove();
       if (sourceEntry) sourceEntry.layer.addTo(map);
       active = false; panel.hidden = true; sourceEntry = null; source = null;
@@ -281,7 +281,7 @@
       if (opening || busy) return;
       opening = true;
       try {
-        if (active) { close(); if (active) return; }
+        if (active) { await close(); if (active) return; }
         let row = null; let entry = null;
         if (id != null) {
           row = getRow(id); entry = await loadLayer(id);
@@ -385,9 +385,9 @@
       selectFeature(Math.min(index - (removeIndex != null && removeIndex < index ? 1 : 0), features.length - 1));
       error();
     }
-    function runOperation(action) {
+    async function runOperation(action) {
       if (busy || !editEnabled) return;
-      try { action(); error(); } catch (e) { error(e.message); }
+      try { await action(); error(); } catch (e) { error(e.message); }
     }
     function continueSelected(atStart) {
       const feature = requireSelected();
@@ -439,12 +439,12 @@
       if (busy || !editEnabled) return;
       stopDrawing(); refreshPreview(); renderHandles(); hint("Gambar dibatalkan; geometri sebelumnya dipertahankan.");
     });
-    el("mapsEditorDivideLayer").addEventListener("click", () => runOperation(() => {
+    el("mapsEditorDivideLayer").addEventListener("click", () => runOperation(async () => {
       if (drawing) throw new Error("Selesaikan gambar terlebih dahulu.");
       applyFields();
       const field = el("mapsEditorDivideField").value;
       const groups = window.MapsGeometry.divideLayer(features, field);
-      if (!window.confirm(`Simpan ${groups.length} layer SHP terpisah berdasarkan ${field}? Layer asal tetap tersedia.`)) return;
+      if (!await DialogEngine.ask(`Simpan ${groups.length} layer SHP terpisah berdasarkan ${field}? Layer asal tetap tersedia.`)) return;
       save(field);
     }));
     return {

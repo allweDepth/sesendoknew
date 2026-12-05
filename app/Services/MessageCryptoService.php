@@ -63,15 +63,20 @@ final class MessageCryptoService
     {
         if (!$ciphertext && !$nonce) return $legacy;
         if (!$ciphertext || !$nonce) return '[Pesan tidak dapat dibuka]';
+        return $this->decryptAuthenticated($ciphertext, $nonce) ?? '[Pesan tidak dapat dibuka]';
+    }
+
+    public function decryptAuthenticated(string $ciphertext, string $nonce): ?string
+    {
         $cipher = base64_decode($ciphertext, true);
         $nonceBytes = base64_decode($nonce, true);
         if ($cipher === false || $nonceBytes === false
             || strlen($nonceBytes) !== SODIUM_CRYPTO_SECRETBOX_NONCEBYTES
-            || strlen($cipher) < SODIUM_CRYPTO_SECRETBOX_MACBYTES) return '[Pesan tidak dapat dibuka]';
+            || strlen($cipher) < SODIUM_CRYPTO_SECRETBOX_MACBYTES) return null;
         foreach ($this->readKeys as $key) {
             $plain = sodium_crypto_secretbox_open($cipher, $nonceBytes, $key);
             if ($plain !== false) return $plain;
         }
-        return '[Pesan tidak dapat dibuka]';
+        return null;
     }
 }

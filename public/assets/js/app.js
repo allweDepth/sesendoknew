@@ -286,6 +286,9 @@ class App {
 			case "wallchat":
 				if (typeof WallchatModule === "function") new WallchatModule().init();
 				break;
+			case "messenger":
+				if (typeof MessengerModule === "function") new MessengerModule().init();
+				break;
 			case "halaman_berita":
 				if (typeof HalamanBeritaModule === "function") new HalamanBeritaModule().init(); // // init module kontrak
 				break;
@@ -313,6 +316,7 @@ window.appModuleMap = {
 	"/reset_tabel": "reset_tabel", // module reset tabel
 	"/profil": "profil",
 	"/wallchat": "wallchat",
+	"/pesan-pribadi": "messenger",
 	"/dashboard": "dashboard",
 	"/kontrak": "kontrak",
 	"/laporan-keuangan": "laporan-keuangan",

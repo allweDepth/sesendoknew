@@ -2118,6 +2118,7 @@ $profiles = [
     // --------------------------------------------------
     'table' => 'halaman_berita',
     'primary_key' => 'id',
+    'soft_delete' => ['field' => 'is_deleted', 'value_active' => 0, 'value_deleted' => 1],
     'allowed_roles' => ['super_admin', 'admin_wilayah', 'tapd'],
 
     'sanitize' => [

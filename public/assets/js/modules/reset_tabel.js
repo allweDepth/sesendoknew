@@ -36,34 +36,19 @@ class ResetTabelModule {
 					return;
 				}
 
-				$('#dialogTitle').html(
-					'<i class="trash red icon"></i> Konfirmasi Reset'
-				);
-
-				$('#dialogMessage').html(
-					`Yakin menjalankan <b>${action}</b> pada tabel <b>${table}</b>?`
-				);
-
-				$('#globalDialog')
-				.modal({
-					closable:false,
-					onApprove:()=>{
-
-						fetch('/reset_tabel/reset',{
-							method:'POST',
-							headers:{
-								'Content-Type':'application/x-www-form-urlencoded'
-							},
-							body:`action=${action}&table=${table}`
-						})
-						.then(r=>r.json())
-						.then(res=>{
-							Toast.success(res.message || 'Berhasil');
-						});
-
-					}
-				})
-				.modal('show');
+				DialogEngine.show({
+					title: "Konfirmasi reset",
+					message: `Yakin menjalankan ${action} pada tabel ${table}?`,
+					approveText: "Jalankan reset",
+					icon: "trash",
+					onApprove: () => new Promise((resolve, reject) => window.Ajax.request({
+						url: "/reset_tabel/reset",
+						method: "POST",
+						data: { action, table },
+						success: resolve,
+						error: (response) => reject(new Error(response.message)),
+					})),
+				});
 
 			};
 

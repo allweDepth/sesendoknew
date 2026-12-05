@@ -894,7 +894,7 @@
           remove.innerHTML = '<i class="trash alternate outline icon"></i>';
           remove.addEventListener("click", async () => {
             if (shapeEditor?.active) { showMessage(errorBox, "Simpan atau batalkan edit sebelum menghapus layer."); return; }
-            if (!window.confirm(`Hapus layer "${row.nama_layer}" dari daftar OPD?`)) return;
+            if (!await DialogEngine.ask(`Hapus layer "${row.nama_layer}" dari daftar OPD?`, { title: "Hapus layer", approveText: "Hapus" }) || !remove.isConnected) return;
             try {
               const body = new URLSearchParams({ id: String(row.id), _csrf: window.CSRF_TOKEN || "" });
               await jsonRequest("/maps/delete", { method: "POST", body });

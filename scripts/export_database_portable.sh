@@ -5,14 +5,17 @@ SESENDOK_DB_NAME="${SESENDOK_DB_NAME:-sesendoknew_db}"
 SESENDOK_DB_USER="${SESENDOK_DB_USER:-root}"
 SESENDOK_DB_SOCKET="${SESENDOK_DB_SOCKET:-/tmp/mysql.sock}"
 SESENDOK_PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-SESENDOK_DUMP_FILE="$SESENDOK_PROJECT_ROOT/config/sesendoknew_db.sql"
+SESENDOK_BACKUP_DIR="${SESENDOK_BACKUP_DIR:-$SESENDOK_PROJECT_ROOT/storage/backups/database}"
+SESENDOK_DUMP_FILE="$SESENDOK_BACKUP_DIR/sesendoknew_db.sql"
 SESENDOK_GZIP_FILE="$SESENDOK_DUMP_FILE.gz"
 if (( $# > 0 )); then
-  echo "Gunakan tanpa argumen; backup Git disimpan di config/sesendoknew_db.sql.gz dan SQL lokal di config/sesendoknew_db.sql." >&2
+  echo "Gunakan tanpa argumen. Tetapkan SESENDOK_BACKUP_DIR untuk mengubah folder keluaran." >&2
   exit 2
 fi
-SESENDOK_DUMP_TEMP="$(mktemp "$SESENDOK_PROJECT_ROOT/config/.sesendoknew-export.XXXXXX")"
-SESENDOK_GZIP_TEMP="$(mktemp "$SESENDOK_PROJECT_ROOT/config/.sesendoknew-gzip.XXXXXX")"
+umask 077
+mkdir -p -- "$SESENDOK_BACKUP_DIR"
+SESENDOK_DUMP_TEMP="$(mktemp "$SESENDOK_BACKUP_DIR/.sesendoknew-export.XXXXXX")"
+SESENDOK_GZIP_TEMP="$(mktemp "$SESENDOK_BACKUP_DIR/.sesendoknew-gzip.XXXXXX")"
 trap 'rm -f -- "$SESENDOK_DUMP_TEMP" "$SESENDOK_GZIP_TEMP"' EXIT
 
 
@@ -33,5 +36,5 @@ gzip -t "$SESENDOK_GZIP_TEMP"
 chmod 600 "$SESENDOK_GZIP_TEMP"
 mv -f -- "$SESENDOK_DUMP_TEMP" "$SESENDOK_DUMP_FILE"
 mv -f -- "$SESENDOK_GZIP_TEMP" "$SESENDOK_GZIP_FILE"
-echo "Backup portabel untuk Git dibuat: $SESENDOK_GZIP_FILE"
+echo "Backup portabel lokal: $SESENDOK_GZIP_FILE"
 echo "SQL lengkap lokal: $SESENDOK_DUMP_FILE"

@@ -579,7 +579,7 @@ class AnggaranDocumentModule extends BaseCrudModule {
 				this.refreshWorkspaceTree();
 			})
 			.off("click.budgetHierarchy", "[data-budget-action]")
-			.on("click.budgetHierarchy", "[data-budget-action]", (e) => {
+			.on("click.budgetHierarchy", "[data-budget-action]", async (e) => {
 				const b = $(e.currentTarget),
 					a = b.data("budget-action");
 				const menu = e.currentTarget.closest(".budget-action-popover");
@@ -611,7 +611,7 @@ class AnggaranDocumentModule extends BaseCrudModule {
 				}
 				else if (a === "pdf") this.download(`/anggaran/export_pdf?tbl=${this.table}`);
 				else if (a === "delete") {
-					if (!window.confirm("Lanjutkan? Baris turunan dokumen sebelumnya akan dipertahankan dengan volume nol; hanya baris baru yang dapat dihapus.")) return;
+					if (!await DialogEngine.ask("Lanjutkan? Baris turunan dokumen sebelumnya akan dipertahankan dengan volume nol; hanya baris baru yang dapat dihapus.")) return;
 					window.Ajax.request({
 						method: "POST",
 						data: { action: "delete", tbl: this.table, id_row: b.data("id") },
@@ -621,7 +621,7 @@ class AnggaranDocumentModule extends BaseCrudModule {
 					});
 				}
 			});
-		$(document).off("click.tapdScenario","[data-approval-scenario]").on("click.tapdScenario","[data-approval-scenario]",e=>{const b=$(e.currentTarget);if(b.hasClass("disabled"))return;const scenario=b.data("approval-scenario");if(scenario==="KUNCI_GANTI_TUJUAN"&&!window.confirm("Isi lama sub kegiatan pada dokumen tujuan akan dinonaktifkan dan diganti dari sumber yang disetujui. Lanjutkan?"))return;window.Ajax.request({url:"/anggaran/approval",method:"POST",data:{tbl:this.table,kd_sub_keg:$("#approvalSubCode").val(),approved:1,scenario},success:r=>{if(r?.success){$("#tapdApprovalModal").modal("hide");this.loadGroups();}}});});
+		$(document).off("click.tapdScenario","[data-approval-scenario]").on("click.tapdScenario","[data-approval-scenario]",async e=>{const b=$(e.currentTarget);if(b.hasClass("disabled"))return;const scenario=b.data("approval-scenario");if(scenario==="KUNCI_GANTI_TUJUAN"&&!await DialogEngine.ask("Isi lama sub kegiatan pada dokumen tujuan akan dinonaktifkan dan diganti dari sumber yang disetujui. Lanjutkan?"))return;window.Ajax.request({url:"/anggaran/approval",method:"POST",data:{tbl:this.table,kd_sub_keg:$("#approvalSubCode").val(),approved:1,scenario},success:r=>{if(r?.success){$("#tapdApprovalModal").modal("hide");this.loadGroups();}}});});
 		$(document)
 			.off("click.budgetFlow", "[data-phase3-action]")
 			.on("click.budgetFlow", "[data-phase3-action]", (e) => {

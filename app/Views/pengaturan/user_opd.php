@@ -142,8 +142,8 @@
         }
       })
     });
-    $(document).on('click', '.deleteOpdUser', function() {
-      if (confirm('Nonaktifkan user dan cabut seluruh penugasan?')) window.Ajax.request({
+    $(document).on('click', '.deleteOpdUser', async function() {
+      if (await DialogEngine.ask('Nonaktifkan pengguna dan cabut seluruh penugasannya?', { title: 'Nonaktifkan pengguna', approveText: 'Nonaktifkan' }) && this.isConnected) window.Ajax.request({
         url: '/user_opd/delete',
         method: 'POST',
         data: {

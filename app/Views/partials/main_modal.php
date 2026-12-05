@@ -48,22 +48,22 @@
 
     </div>
 
-    <!-- MODAL KONFIRMASI -->
-   <div class="ui small modal" id="globalDialog">
-	<div class="header" id="dialogTitle">
-		Konfirmasi
-	</div>
-
-	<div class="content">
-		<p id="dialogMessage"></p>
-	</div>
-	<div class="actions">
-		<button class="ui button cancel">
-			Batal
-		</button>
-		<button class="ui red button approve">
-			<i class="check icon"></i>
-			<span class="btn-text">Ya</span>
-		</button>
-	</div>
-</div>
+    <!-- Dialog pemberitahuan dan konfirmasi bersama -->
+    <div class="ui small modal workspace-notice-modal" id="globalDialog"
+         role="dialog" aria-modal="true" aria-labelledby="dialogTitle" aria-describedby="dialogMessage">
+        <div class="header" id="dialogTitle">Konfirmasi</div>
+        <div class="content">
+            <p id="dialogMessage"></p>
+            <form class="ui form" hidden>
+                <div class="field">
+                    <label for="dialogInput"></label>
+                    <input id="dialogInput" autocomplete="off">
+                </div>
+            </form>
+            <p id="dialogError" class="ui negative message" role="alert" hidden></p>
+        </div>
+        <div class="actions">
+            <button type="button" class="ui labeled icon button cancel"><i class="times icon" aria-hidden="true"></i><span class="btn-text">Batal</span></button>
+            <button type="button" class="ui red labeled icon button approve"><i class="check icon" aria-hidden="true"></i><span class="btn-text">Ya</span></button>
+        </div>
+    </div>

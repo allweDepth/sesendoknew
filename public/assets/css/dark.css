@@ -15,7 +15,6 @@ body.dark-mode {
 body.dark-mode .ui.segment,
 body.dark-mode .ui.card,
 body.dark-mode .ui.menu,
-body.dark-mode .ui.modal,
 body.dark-mode .ui.sidebar {
     background: #1e293b !important;
     color: #f1f5f9 !important;
@@ -98,16 +97,6 @@ body.dark-mode .ui.menu .item:hover {
 }
 
 /* ===============================
-   MODAL
-   =============================== */
-
-body.dark-mode .ui.modal > .header {
-    background: #0f172a !important;
-    color: #ffffff !important;
-    border-bottom: 1px solid #334155 !important;
-}
-
-/* ===============================
    SCROLLBAR PREMIUM
    =============================== */
 
@@ -159,8 +148,6 @@ body.dark-mode #mainContext .sidebarkanan,
 body.dark-mode .sidebarkanan .flyout-container,
 body.dark-mode .sidebarkanan .flyout-body,
 body.dark-mode .sidebarkanan .flyout-footer,
-body.dark-mode .ui.modal > .content,
-body.dark-mode .ui.modal > .actions,
 body.dark-mode .ui.cards > .card,
 body.dark-mode .ui.steps .step,
 body.dark-mode .ui.steps .step:after,

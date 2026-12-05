@@ -37,7 +37,7 @@ class StandarHargaModule extends BaseCrudModule {
     bindStandardActions() {
         $(document)
             .off("click.standardHarga", "#crud-table-container [data-standard-action]")
-            .on("click.standardHarga", "#crud-table-container [data-standard-action]", (event) => {
+            .on("click.standardHarga", "#crud-table-container [data-standard-action]", async (event) => {
                 event.preventDefault();
                 const button = $(event.currentTarget);
                 const tbl = button.data("tbl") || this.state.tbl;
@@ -61,8 +61,8 @@ class StandarHargaModule extends BaseCrudModule {
                     return;
                 }
 
-                const targetYear = window.prompt("Salin standar harga ke tahun:", String((Number(window.app?.user?.tahun) || new Date().getFullYear()) + 1));
-                if (!targetYear) return;
+                const targetYear = await DialogEngine.promptValue("Pilih tahun tujuan penyalinan standar harga.", { label: "Tahun tujuan", type: "number", required: true, value: (Number(window.app?.user?.tahun) || new Date().getFullYear()) + 1 }, { title: "Salin standar harga", approveText: "Salin" });
+                if (!targetYear || !button[0].isConnected) return;
 
                 window.Ajax.request({
                     url: "/standar_harga/copy_year",

@@ -178,6 +178,8 @@ class SpaRouter {
 				}
 
 				// render module baru
+				window.activeMessenger?.destroy();
+				window.activeWallchat?.destroy();
 				$("#main-content").html(html);
 
 				if (window.app?.loadModule) {
@@ -204,6 +206,8 @@ class SpaRouter {
 			.then((html) => {
 				if (navigation !== this.navigation || navigation.signal.aborted) return;
 				window.tableManager = null;
+				window.activeMessenger?.destroy();
+				window.activeWallchat?.destroy();
 				$("#main-content").html(html);
 
 				// Struktur organisasi is a complete server-rendered page. Loading the

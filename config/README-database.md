@@ -1,25 +1,142 @@
 # Backup database
 
-Backup lengkap yang disimpan di Git adalah `sesendoknew_db.sql.gz`.
-Salinan SQL tanpa kompresi tetap tersedia secara lokal sebagai
-`sesendoknew_db.sql`, tetapi tidak dilacak Git karena ukurannya melewati
-batas berkas remote.
-
-Untuk memperbarui keduanya dari MariaDB, jalankan dari root proyek:
+Snapshot awal proyek tersedia di `config/sesendoknew_db.sql.gz`.
+Untuk membuat cadangan terkini dari MariaDB, jalankan dari root proyek.
 
 ```sh
 bash scripts/export_database_portable.sh
 ```
 
-Skrip memeriksa integritas gzip sebelum mengganti backup. Cadangan mencakup
-struktur, data, view, trigger, routine, event, default Swakelola, serta
-snapshot dokumen tersimpan.
+Cadangan terbaru tersimpan di `storage/backups/database/`, di luar Git.
+Cadangan mencakup schema, data, view, trigger, routine, event penghapusan
+pesan sementara, dan semua tabel Pesan Pribadi, Wall, pertemanan, grup,
+serta Riwayat CRUD. Simpan kunci server dan file Wall secara terpisah.
+Kunci privat perangkat tetap di browser.
 
-Untuk mendapatkan SQL lengkap setelah clone, jalankan:
+**Backup Tabel** untuk Super Admin mengekspor tabel beserta kolom biner.
+**Backup SQL Wilayah** mengekspor data OPD dan Wall untuk wilayah akun.
+Komentar hanya ikut ketika penulis dan posting induknya berasal dari wilayah
+itu. Data akun, percakapan pribadi, grup, file unggahan dan referensi bersama
+ditangani terpisah dari unduhan wilayah.
+
+Impor cadangan ke database pemulihan yang kosong. Untuk membaca cadangan
+terkompresi sebagai SQL, gunakan `gzip -dc`.
+
+## Pesan pribadi
+
+Setelah mengimpor cadangan, jalankan migrasi berikut dengan akun administrasi
+MariaDB (`SESENDOK_DB_USER` dan `SESENDOK_DB_PASSWORD`). Akun aplikasi sehari-hari
+tetap memakai hak data biasa.
 
 ```sh
-gzip -dc config/sesendoknew_db.sql.gz > config/sesendoknew_db.sql
+php database/migrations/20261205_wallchat_expiry.php
+php database/migrations/20261205_wallchat_calls.php
+php database/migrations/20261205_wallchat_social.php
+php database/migrations/20261205_wallchat_encrypted_attachments.php
+php database/migrations/20261205_wallchat_device_lock.php
+php database/migrations/20261205_split_wallchat_private.php
+php database/migrations/20261205_migrate_legacy_private_attachments.php
 ```
 
-File hasil ekstraksi adalah SQL lengkap untuk diimpor melalui alat database.
-Ekstraksi tidak mengubah database yang berjalan.
+Tetapkan `event_scheduler=ON` pada bagian `[mariadb]` di konfigurasi server.
+Event MariaDB menghapus pesan bertimer dan sesi panggilan yang kedaluwarsa
+meski semua browser sudah ditutup.
+
+### Penyimpanan lampiran
+
+Browser mengenkripsi isi dan nama lampiran baru dengan AES-GCM sebelum
+unggah. Kunci lampiran berada di dalam pesan yang hanya dapat dibuka dengan
+kunci privat perangkat yang terdaftar. Server mengenkripsi lagi byte unggahan
+saat menyimpannya di kolom `attachment_ciphertext` dan `attachment_nonce`
+pada tabel `wallchat_private`. Berakhirnya timer atau membuka pesan sekali
+lihat menghapus baris beserta lampirannya. Lampiran lama yang dipindahkan
+dari disk memakai enkripsi server dan pemeriksaan perangkat saat diunduh.
+
+Simpan kunci server acak 32 byte dalam `APP_MESSAGE_KEY` berupa base64 atau
+di `config/messages.local.php` menggunakan `active_key`. Simpan kunci
+sebelumnya di `previous_keys` saat rotasi dan pertahankan keduanya saat
+memindahkan database. File konfigurasi lokal berisi rahasia dan diabaikan Git.
+
+Jalankan pemisahan tabel saat aplikasi dalam mode pemeliharaan. Migrasi
+mempertahankan ID, riwayat, enkripsi yang sudah ada, dan timer pesan pribadi.
+`wallchat` berisi posting dan komentar, `wallchat_private` berisi pesan
+langsung dan lampirannya, `wallchat_friend` berisi relasi antar-ID akun,
+dan `wallchat_group_message` berisi pesan grup terenkripsi.
+
+Migrasi lampiran lama memindahkan referensi pesan pribadi dari
+`storage/uploads/messages/` ke kolom terenkripsi di `wallchat_private`. Migrasi
+memverifikasi berkas dari database sebelum membuang salinan lama dan dapat
+dijalankan ulang. Folder tersebut masih dipakai untuk media Wall.
+
+### Perangkat Pesan Pribadi
+
+Browser dan profil yang pertama kali mendaftarkan kunci menjadi perangkat
+Pesan Pribadi. Kunci privat RSA disimpan di IndexedDB `sesendok-e2e`. Login
+memerlukan bukti kepemilikan kunci sebelum API menyediakan pesan, lampiran
+atau panggilan. Hanya perangkat tepercaya yang dapat mematikan atau
+menyalakan fitur. Browser baru dapat menjadi perangkat aktif dengan kunci
+baru untuk mulai mengirim pesan dan melakukan panggilan. Riwayat lama
+tetap memerlukan kunci perangkat yang menerimanya. Untuk memindahkan riwayat,
+masukkan kode yang tampil di perangkat aktif ke pengaturan perangkat tepercaya.
+Browser tepercaya membungkus ulang kunci pesan dengan kunci publik perangkat
+aktif. Kunci privat tepercaya tidak ditransfer. Pesan yang dipindahkan menjadi
+riwayat perangkat aktif. Perangkat tepercaya dapat diaktifkan kembali melalui
+pengaturan. Memindah
+hostname, mengganti profil browser, atau menghapus data situs dapat
+menghilangkan akses ke kunci lama.
+
+Akses browser pada Synology memakai HTTPS. Verifikasi perangkat menggunakan
+RSA-OAEP SHA-256 melalui ekstensi OpenSSL pada PHP 8.5 atau perintah
+`openssl pkeyutl` melalui `proc_open` pada versi PHP sebelumnya.
+
+### TURN pada Synology
+
+Browser memakai hostname HTTPS yang sedang dibuka. Contohnya, jika pengguna
+masuk ke situs dengan DDNS Synology, Messenger memilih TURN dengan hostname
+DDNS yang sama. Kode aplikasi dan alur deploy tidak memerlukan pengaturan IP
+TURN. Di localhost, panggilan langsung tetap dapat digunakan untuk pengujian.
+
+Di NAS dengan Container Manager, lakukan pemasangan satu kali dari direktori
+aplikasi. Gunakan direktori yang menyediakan `fullchain.pem` dan `privkey.pem`
+untuk hostname HTTPS seSendok. Jika grup PHP Web Station berbeda dari `http`,
+setel `TURN_WEB_GROUP` sesuai grup prosesnya. Jika profil PHP membatasi
+`open_basedir`, izinkan direktori `/volume1/docker/sesendok-turn` pada profil
+aplikasi.
+
+```sh
+sudo TURN_CERT_DIR=/path/ke/sertifikat bash scripts/setup_turn_synology.sh
+```
+
+Skrip memasang coturn dengan deteksi IP relay dan IP publik otomatis, membuat
+secret di luar webroot, dan menyimpan penunjuk konfigurasi lokal. Pembaruan kode
+melalui `scripts/deploy_synology.sh` memakai konfigurasi tersebut secara
+otomatis. Jalankan ulang pemasangan setelah sertifikat diperbarui agar coturn
+memakai sertifikat baru. Aplikasi membagikan kredensial TURN sementara hanya
+kepada akun yang sudah berteman dengan akun tujuan.
+
+Arahkan DNS publik situs ke jaringan NAS. Teruskan TCP dan UDP 3478, TCP 5349,
+dan UDP 49160–49259 ke NAS dengan nomor port yang sama. TURN memerlukan portnya
+sendiri di firewall/NAT meskipun HTTPS sudah berjalan melalui reverse proxy.
+Jika koneksi berada di belakang CGNAT tanpa penerusan port, gunakan TURN
+publik terpisah. Uji dari dua jaringan berbeda, misalnya Wi-Fi kantor dan data
+seluler. [Dokumentasi coturn](https://github.com/coturn/coturn/blob/master/docker/coturn/README.md)
+
+Untuk TURN terpisah, tetapkan `APP_WALLCHAT_TURN_URL` dan
+`APP_WALLCHAT_TURN_SECRET` di lingkungan PHP. URL dapat berisi beberapa
+alternatif yang dipisahkan koma. `APP_WALLCHAT_STUN_URL` opsional.
+`APP_WALLCHAT_TURN_RELAY_ONLY=1` dapat digunakan untuk verifikasi jalur TURN.
+Panggilan berdering selama halaman Pesan Pribadi terbuka.
+
+
+## Riwayat CRUD
+
+Setelah mengimpor cadangan, jalankan `php database/migrations/20261205_crud_history.php`
+dengan akun administrasi. Menu **Riwayat CRUD** dapat dibuka Super Admin.
+Halaman membaca catatan lama pada `log_activity`, dan aksi Undo/Redo dicatat
+di `crud_reversal`. Pesan dan data pendukung Messenger dikecualikan.
+
+Undo/Redo tersedia untuk transaksi berita yang tidak melibatkan lampiran dan
+perubahan tertentu pada master satuan. Pemulihan hanya dijalankan ketika
+snapshot lengkap, transaksi adalah yang terakhir untuk baris itu, dan data
+saat ini masih cocok. Jalur yang mengubah relasi, berkas, atau status dokumen
+tetap dapat diperiksa lewat riwayat yang tersedia.

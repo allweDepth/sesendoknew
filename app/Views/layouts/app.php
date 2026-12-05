@@ -379,13 +379,13 @@
   <link rel="stylesheet" href="<?= asset_url('/assets/css/workspace.css') ?>">
 </head>
 
-<body>
+<body data-workspace-style="pesisir">
   <script>
     try {
       document.body.classList.toggle('dark-mode', localStorage.getItem('sesendok-theme') === 'dark');
       document.body.classList.toggle('workspace-nav-collapsed', localStorage.getItem('sesendok-navigation') === 'collapsed');
       const style = localStorage.getItem('sesendok-workspace-style');
-      document.body.dataset.workspaceStyle = ['pasangkayu', 'pesisir', 'classic'].includes(style) ? style : 'pasangkayu';
+      document.body.dataset.workspaceStyle = ['pasangkayu', 'pesisir', 'classic'].includes(style) ? style : 'pesisir';
     } catch (_) {}
   </script>
 
@@ -409,8 +409,8 @@
     <div class="header" id="workspaceThemeHeading">Tema seSendok</div>
     <div class="content">
       <div class="workspace-theme-options" role="group" aria-label="Pilihan tema">
-        <button type="button" class="ui button workspace-theme-option" data-style="pasangkayu" aria-pressed="true"><span class="theme-swatch" aria-hidden="true"></span>Hijau Pasangkayu</button>
-        <button type="button" class="ui button workspace-theme-option" data-style="pesisir" aria-pressed="false"><span class="theme-swatch" aria-hidden="true"></span>Biru Pesisir</button>
+        <button type="button" class="ui button workspace-theme-option" data-style="pesisir" aria-pressed="true"><span class="theme-swatch" aria-hidden="true"></span>Biru Pesisir</button>
+        <button type="button" class="ui button workspace-theme-option" data-style="pasangkayu" aria-pressed="false"><span class="theme-swatch" aria-hidden="true"></span>Hijau Pasangkayu</button>
         <button type="button" class="ui button workspace-theme-option" data-style="classic" aria-pressed="false"><span class="theme-swatch" aria-hidden="true"></span>Klasik</button>
       </div>
       <p class="workspace-search-status" data-theme-status role="status"></p>
@@ -460,7 +460,7 @@
   <!-- JS -->
   <script>
     window.ASSET_VERSION =
-      "<?= (string)max((int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/referensi.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/app.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/pengaturan.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/anggaran-document.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/profil.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/kepegawaian.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/kontrak.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/laporan-keuangan.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/core/validation-engine.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/core/toast.js')) ?>";
+      "<?= (string)max((int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/referensi.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/wallchat.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/messenger.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/app.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/pengaturan.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/anggaran-document.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/profil.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/kepegawaian.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/kontrak.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/laporan-keuangan.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/core/validation-engine.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/core/toast.js')) ?>";
     window.USER_ROLE = "<?= $_SESSION['user']['type_user'] ?? '' ?>";
   </script>
   <script>
@@ -506,13 +506,14 @@
   <script src="/assets/js/core/config.js"></script>
   <script src="/assets/js/core/state.js"></script>
   <script src="/assets/js/core/toast.js?v=<?= (int)@filemtime(__DIR__ . '/../../../public/assets/js/core/toast.js') ?>"></script>
-  <script src="/assets/js/services/e2e-message.js"></script>
+  <script src="<?= asset_url('/assets/js/services/e2e-message.js') ?>"></script>
+  <script src="<?= asset_url('/assets/js/services/wallchat-call.js') ?>"></script>
   <script src="/assets/js/core/ajax.js?v=<?= (int)@filemtime(__DIR__ . '/../../../public/assets/js/core/ajax.js') ?>"></script> <!-- HARUS SEBELUM app.js -->
   <script src="/assets/js/config/ui-config.js?v=<?= (int)@filemtime(__DIR__ . '/../../../public/assets/js/config/ui-config.js') ?>"></script>
   <script src="/assets/js/core/spa-router.js?v=<?= (int)@filemtime(__DIR__ . '/../../../public/assets/js/core/spa-router.js') ?>"></script>
   <script src="/assets/js/core/page-loader.js"></script>
   <script src="/assets/js/core/validation-engine.js?v=<?= (int)@filemtime(__DIR__ . '/../../../public/assets/js/core/validation-engine.js') ?>"></script>
-  <script src="/assets/js/core/dialog.js"></script>
+  <script src="<?= asset_url('/assets/js/core/dialog.js') ?>"></script>
   <script src="/assets/js/core/permission-engine.js?v=<?= (int)@filemtime(__DIR__ . '/../../../public/assets/js/core/permission-engine.js') ?>"></script>
   <!-- UI REGISTRY -->
   <script src="/assets/js/ui/ui-registry.js"></script>
@@ -529,7 +530,7 @@
   <script src="/assets/js/modules/base-crud-module.js"></script>
 
   <!-- ================= APP CORE ================= -->
-  <script src="/assets/js/app.js"></script> <!-- SETELAH semua dependency -->
+  <script src="<?= asset_url('/assets/js/app.js') ?>"></script> <!-- SETELAH semua dependency -->
 
   <script src="<?= asset_url('/assets/vendor/leaflet/leaflet.js') ?>"></script>
   <script src="<?= asset_url('/assets/vendor/proj4/proj4.js') ?>"></script>
