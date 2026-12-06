@@ -1,7 +1,8 @@
 # Backup database
 
-Snapshot awal proyek tersedia di `config/sesendoknew_db.sql.gz`.
-Untuk membuat cadangan terkini dari MariaDB, jalankan dari root proyek.
+Snapshot skema untuk repo publik tersedia di `config/sesendoknew_db.sql.gz`.
+Snapshot ini memuat struktur database tanpa isi tabel. Untuk membuat cadangan
+lengkap dari MariaDB, jalankan dari root proyek.
 
 ```sh
 bash scripts/export_database_portable.sh

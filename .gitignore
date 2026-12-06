@@ -10,5 +10,5 @@
 /storage/dependencies/
 /storage/backups/
 
-# Full local SQL remains available; commit its compressed backup instead.
+# Keep the complete SQL dump local. The tracked gzip contains schema only.
 /config/sesendoknew_db.sql
