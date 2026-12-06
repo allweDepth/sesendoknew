@@ -549,6 +549,7 @@
 
 
   <!-- ================= ENTRY POINT ================= -->
+  <script src="<?= asset_url('/assets/js/modules/user-opd.js') ?>"></script>
   <script src="/assets/js/app-init.js?v=<?= (int)@filemtime(__DIR__ . '/../../../public/assets/js/app-init.js') ?>"></script>
   <script src="<?= asset_url('/assets/js/ui/workspace.js') ?>"></script>
   <script src="/assets/js/ui/dashboard-status.js?v=<?= (int)@filemtime(__DIR__ . '/../../../public/assets/js/ui/dashboard-status.js') ?>"></script>

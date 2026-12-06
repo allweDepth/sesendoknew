@@ -93,6 +93,12 @@ class App {
 		switch (
 			true // switch berdasarkan kondisi
 		) {
+			case !!document.getElementById("opdUsersPage"): {
+				const page = document.getElementById("opdUsersPage");
+				queueMicrotask(() => window.initOpdUsers(page));
+				break;
+			}
+
 			case !!document.getElementById("renstraMenu"): // jika halaman renstra aktif
 				if (typeof RenstraModule === "function") {
 					// cek apakah module tersedia
@@ -159,9 +165,10 @@ class App {
 
 		const moduleName = window.appModuleMap ? window.appModuleMap[firstSegment] : null; // cari nama module dari map
 		// ============================================
-		// FIX: dashboard tanpa module
+		// Halaman yang dirender server tanpa module dinamis
 		// ============================================
-		if (firstSegment === "/dashboard") {
+		if (firstSegment === "/kepegawaian" && document.getElementById("personnelOfficials")) return;
+		if (["/dashboard", "/user_opd", "/user_pemda"].includes(firstSegment)) {
 			this.initPage(); // langsung init tanpa module
 			return;
 		}

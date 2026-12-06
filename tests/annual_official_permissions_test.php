@@ -6,7 +6,7 @@ function serviceAs(string $role, string $opd='1.03.0.00.0.00.01.0000'): DynamicT
     unset($_SESSION['scope_kd_wilayah']);
     $_SESSION['scope_kd_opd']=$opd;
     $s=new DynamicTableService();
-    (new ReflectionProperty($s,'activeProfileKey'))->setValue($s,'pejabat_tahunan');
+    (new ReflectionProperty($s,'activeProfileKey'))->setValue($s,'pejabat_tahunan_kelola');
     return $s;
 }
 function must(bool $value,string $message): void {if(!$value)throw new RuntimeException($message);}
@@ -17,6 +17,21 @@ foreach(['admin_wilayah','admin_opd','kepala_opd','pa_kpa','super_admin','tapd',
         try {$authorize->invoke(serviceAs($role),$action,'pejabat_tahunan_neo');} catch(Throwable) {$allowed=false;}
         must($allowed===in_array($role,['admin_wilayah','admin_opd','kepala_opd','pa_kpa'],true),"Incorrect permission $role $action");
     }
+}
+foreach (['view','add','edit','delete'] as $action) {
+    $legacy = serviceAs('kepala_opd');
+    (new ReflectionProperty($legacy,'activeProfileKey'))->setValue($legacy,'pejabat_tahunan');
+    $denied = false;
+    try { $authorize->invoke($legacy,$action,'pejabat_tahunan_neo'); } catch (RuntimeException) { $denied = true; }
+    must($denied, 'Pejabat Tahunan lama harus diakses melalui proyeksi daftar atau modul Role');
+    $denied = false;
+    try { $authorize->invoke($legacy,$action,'user_subkegiatan_neo'); } catch (RuntimeException) { $denied = true; }
+    must($denied, 'Penugasan akun hanya diakses melalui modul Role');
+}
+foreach (['super_admin','tapd','ppk','viewer'] as $role) {
+    $read = true;
+    try { $authorize->invoke(serviceAs($role),'view','pejabat_tahunan_neo'); } catch (RuntimeException) { $read = false; }
+    must($read === ($role === 'super_admin'), "Akses tab Pejabat Tahunan tidak sesuai untuk $role");
 }
 foreach(['','0'] as $opd) {
     $allowed=true;try{$authorize->invoke(serviceAs('admin_wilayah',$opd),'add','pejabat_tahunan_neo');}catch(Throwable){$allowed=false;}

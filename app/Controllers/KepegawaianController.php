@@ -3,6 +3,7 @@ require_once __DIR__ . '/../Core/Auth.php';
 require_once __DIR__ . '/../Core/DB.php';
 require_once __DIR__ . '/../Services/RegionalLeadershipService.php';
 require_once __DIR__ . '/../Services/AsnHistoryService.php';
+require_once __DIR__ . '/../Services/OpdMenuAccess.php';
 
 class KepegawaianController extends Controller
 {
@@ -27,6 +28,10 @@ class KepegawaianController extends Controller
     }
 
     $tbl = $_GET['tbl'] ?? 'asn';
+    if (in_array($tbl, ['pejabat_tahunan', 'penugasan_subkegiatan'], true)) {
+      $this->officialRoster();
+      return;
+    }
 
     if (!in_array($tbl, $this->allowedTables)) {
       $tbl = 'asn';
@@ -35,6 +40,37 @@ class KepegawaianController extends Controller
     $this->view('referensi/index', [
       'tbl' => $tbl
     ], 'app');
+  }
+
+  private function officialRoster(): void
+  {
+    $user = Auth::scopedUser();
+    $role = $user['type_user'] ?? '';
+    if (!in_array($role, OpdMenuAccess::PERSONNEL_READERS, true) || empty($user['kd_wilayah']) || empty($user['tahun'])) {
+      http_response_code(403);
+      $this->view('kepegawaian/pejabat_tahunan', ['forbidden' => true]);
+      return;
+    }
+    $params = [$user['kd_wilayah'], $user['tahun']];
+    $filter = '';
+    if (!empty($user['kd_opd'])) {
+      $filter = ' AND kd_opd=?';
+      $params[] = $user['kd_opd'];
+    }
+    $rows = DB::getInstance()->query(
+      "SELECT MAX(nama_pegawai) AS nama, jenis_pejabat, kd_opd
+       FROM pejabat_tahunan_neo WHERE kd_wilayah=? AND tahun=? AND is_deleted=0
+         AND CURDATE() BETWEEN berlaku_mulai AND berlaku_sampai $filter
+       GROUP BY pegawai_id,jenis_pejabat,kd_opd ORDER BY nama,jenis_pejabat,kd_opd",
+      $params
+    )->fetchAll();
+    $this->view('kepegawaian/pejabat_tahunan', [
+      'forbidden' => false,
+      'rows' => $rows,
+      'year' => $user['tahun'],
+      'allOpds' => $filter === '',
+      'canOpenManagement' => in_array($role, OpdMenuAccess::USER_MANAGERS, true),
+    ]);
   }
 
   private function structureUser(): array

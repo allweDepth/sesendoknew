@@ -66,6 +66,7 @@ class TableManager {
 		// 	mode: "modal", // // FIX: pisahkan mode
 		// });
 		this.mode = config.mode || "flyout"; //
+		this.showActions = config.showActions !== false;
 	}
 
 	/* =====================================================
@@ -305,7 +306,8 @@ AMBIL LIMIT TERBARU DARI NAVBAR
 			html += `<th class="table-sortable table-col-${col.width} ${active ? `sorted ${this.sortDir === "asc" ? "ascending" : "descending"}` : ""}" data-sort-key="${this.escapeHtml(col.key)}" aria-sort="${direction === "none" ? "none" : direction === "asc" ? "ascending" : "descending"}" tabindex="0">${label}<i class="sort icon" aria-hidden="true"></i></th>`;
 		});
 
-		html += "<th class='collapsing table-action-column'>Aksi</th></tr>";
+		if (this.showActions) html += "<th class='collapsing table-action-column'>Aksi</th>";
+		html += "</tr>";
 
 		$(this.tbody).closest("table").attr("data-managed-table", this.tbl).addClass("sortable modern-data-table").find("thead").html(html);
 	}
@@ -459,6 +461,10 @@ AMBIL LIMIT TERBARU DARI NAVBAR
 				}
 				html += `<td class="table-col-${col.width}" data-label="${this.escapeHtml(col.label)}">${value}</td>`;
 			});
+			if (!this.showActions) {
+				html += "</tr>";
+				return;
+			}
 			// 🔥 FIX: hanya untuk tata_naskah + edit
 			let customAttr = "";
 
@@ -787,7 +793,7 @@ AMBIL LIMIT TERBARU DARI NAVBAR
 		$(this.pagination).off(`click.tablePagination.${this.state.tbl}`);
 
 		// hapus event global
-		$(document).off(`click.tableAction.${this.state.tbl}`);
+		$(document).off(`click.tableAction.${this.state.tbl}`).off(`form:success.${this.tbl}.table`);
 
 		$(document).off(`.tableToolbar.${this.tbl}`);
 		$(document).off(`.tableSort.${this.tbl}`);

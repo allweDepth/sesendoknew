@@ -1,8 +1,9 @@
 <?php
+require_once __DIR__.'/../../Services/OpdMenuAccess.php';
 $role = (string)($_SESSION['user']['type_user'] ?? 'viewer');
 $regional = in_array($role, ['super_admin', 'admin_wilayah', 'tapd'], true);
-$manager = in_array($role, ['super_admin', 'admin_wilayah', 'tapd', 'admin_opd', 'kepala_opd', 'pa_kpa'], true);
-$financialReader = in_array($role, ['super_admin', 'admin_wilayah', 'tapd', 'admin_opd', 'kepala_opd', 'pa_kpa', 'bendahara'], true);
+$manager = in_array($role, OpdMenuAccess::PERSONNEL_READERS, true);
+$financialReader = in_array($role, OpdMenuAccess::FINANCIAL_READERS, true);
 $group = static function (string $title, string $icon, array $items): void {
   $mods = ['Referensi' => 'referensi', 'Standar Harga' => 'standar_harga', 'Usulan' => 'usulan', 'Perencanaan' => 'perencanaan', 'Penganggaran' => 'penganggaran', 'Kontrak' => 'kontrak', 'Realisasi' => 'realisasi', 'Laporan Keuangan' => 'laporan_keuangan', 'SAKIP & Kinerja' => 'sakip', 'Kepegawaian' => 'kepegawaian', 'Tata Naskah' => 'tata_naskah', 'User & Role OPD' => 'user_role', 'Berita' => 'berita', 'Pesan' => 'pesan', 'Profil' => 'profil'];
   $items = array_values(array_filter($items, fn($x) => strtolower($x[0]) !== 'dashboard'));
@@ -59,11 +60,11 @@ $group = static function (string $title, string $icon, array $items): void {
     $group('SAKIP & Kinerja', 'bullseye', [['IKU OPD', '/referensi?tbl=iku_opd', 'SAKIP/IKU OPD'], ['Pohon Kinerja', '/referensi?tbl=pohon_kinerja', 'SAKIP/Pohon Kinerja'], ['Target Renja', '/referensi?tbl=renja_kinerja', 'SAKIP/Target Renja'], ['Perjanjian Kinerja', '/referensi?tbl=perjanjian_kinerja', 'SAKIP/Perjanjian Kinerja'], ['Indikator PK', '/referensi?tbl=perjanjian_kinerja_detail', 'SAKIP/Indikator PK'], ['Pengukuran Kinerja', '/referensi?tbl=pengukuran_kinerja', 'SAKIP/Pengukuran'], ['Evaluasi Renja', '/referensi?tbl=evaluasi_renja', 'SAKIP/Evaluasi Renja'], ['Evaluasi Renstra', '/referensi?tbl=evaluasi_renstra', 'SAKIP/Evaluasi Renstra']]);
     if ($manager) {
       $pegawaiItems = [['Struktur Organisasi', '/kepegawaian/struktur', 'Kepegawaian/Struktur Organisasi']];
-      $pegawaiItems = array_merge($pegawaiItems, array_map(fn($x) => [$x[1], '/kepegawaian?tbl=' . $x[0], 'Kepegawaian/' . $x[1]], [['asn', 'Data ASN'], ['pppk', 'PPPK'], ['riwayat_jabatan', 'Riwayat Jabatan'], ['riwayat_pangkat', 'Riwayat Pangkat'], ['cuti', 'Cuti & Izin'], ['sk_pegawai', 'SK Pegawai'], ['pejabat_tahunan', 'Pejabat Tahunan'], ['absensi', 'Absensi'], ['penugasan_subkegiatan', 'Role & Sub Kegiatan']]));
+      $pegawaiItems = array_merge($pegawaiItems, array_map(fn($x) => [$x[1], '/kepegawaian?tbl=' . $x[0], 'Kepegawaian/' . $x[1]], [['asn', 'Data ASN'], ['pppk', 'PPPK'], ['riwayat_jabatan', 'Riwayat Jabatan'], ['riwayat_pangkat', 'Riwayat Pangkat'], ['cuti', 'Cuti & Izin'], ['sk_pegawai', 'SK Pegawai'], ['pejabat_tahunan', 'Daftar Pejabat Tahunan'], ['absensi', 'Absensi']]));
       $group('Kepegawaian', 'users', $pegawaiItems);
     }
     $group('Tata Naskah', 'file alternate', [['Dashboard', '/tata_naskah/dokumen', 'Tata Naskah/Dashboard'], ['Buat Naskah', '/tata_naskah/buat', 'Tata Naskah/Buat'], ['Daftar Naskah', '/tata_naskah/daftar', 'Tata Naskah/Daftar']]); ?>
-    <?php if ($manager) $group('User & Role OPD', 'users cog', [['Kelola User & Role', '/user_opd', 'User & Role OPD/Kelola']]); ?>
+    <?php if (in_array($role, OpdMenuAccess::USER_MANAGERS, true)) $group('User & Role OPD', 'users cog', [['Kelola User & Role', '/user_opd', 'User & Role OPD/Kelola']]); ?>
     <a class="item" href="/pengaturan" data-spa="client" data-title="Pengaturan"><i class="toolbox icon"></i> Pengaturan</a>
     <?php if ($manager) $group('Berita', 'newspaper', [['Kelola Konten', '/halaman_berita', 'Berita/Kelola Konten']]); ?>
     <?php if ($role === 'super_admin'): ?>

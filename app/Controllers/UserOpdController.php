@@ -1,15 +1,248 @@
 <?php
-require_once __DIR__.'/../Core/Auth.php';require_once __DIR__.'/../Core/DB.php';require_once __DIR__.'/../Services/JsonResponse.php';
+
+require_once __DIR__.'/../Core/Auth.php';
+require_once __DIR__.'/../Services/JsonResponse.php';
+require_once __DIR__.'/../Services/UserSubActivityAssignments.php';
+require_once __DIR__.'/../Services/OpdMenuAccess.php';
+
 class UserOpdController extends Controller
 {
-  private array $managers=['super_admin','admin_wilayah','admin_opd','kepala_opd','pa_kpa'];
-  private array $assignable=['pa_kpa','ppk','pptk','ppk_skpd','bendahara','pejabat_pengadaan','pokja_ulp','staf_opd','viewer'];
-  private function guard():array{if(!Auth::check())throw new RuntimeException('Unauthorized');$u=$_SESSION['user'];if(!in_array($u['type_user']??'',$this->managers,true))throw new RuntimeException('Hanya kepala OPD atau administrator yang dapat mengatur user');return$u;}
-  private function roles(array $u):array{$role=$u['type_user']??'';if(in_array($role,['super_admin','admin_wilayah'],true))return array_merge(['admin_opd','kepala_opd'],$this->assignable);if($role==='pa_kpa')return array_values(array_diff($this->assignable,['pa_kpa']));return $this->assignable;}
-  public function index(){try{$u=$this->guard();$this->view('pengaturan/user_opd',['roles'=>$this->roles($u),'user'=>$u,'regional'=>in_array($u['type_user']??'',['super_admin','admin_wilayah'],true)]);}catch(Throwable$e){http_response_code(403);echo htmlspecialchars($e->getMessage());}}
-  public function list(){header('Content-Type: application/json;charset=UTF-8');try{$u=$this->guard();$roles=$this->roles($u);$sql='SELECT id,pegawai_id,username,email,nama,nip,kd_opd,nama_org,kd_wilayah,type_user,tahun,kontak_person,disable FROM user_sesendok_biila WHERE kd_wilayah=?';$p=[$u['kd_wilayah']];if(!in_array($u['type_user']??'',['super_admin','admin_wilayah'],true)){$sql.=' AND kd_opd=?';$p[]=$u['kd_opd'];}$sql.=' AND type_user IN ('.implode(',',array_fill(0,count($roles),'?')).') ORDER BY nama';array_push($p,...$roles);echo JsonResponse::success('Daftar user OPD',[],DB::getInstance()->query($sql,$p)->fetchAll());}catch(Throwable$e){echo JsonResponse::error($e->getMessage(),403);}}
-  public function employees(){header('Content-Type: application/json;charset=UTF-8');try{$u=$this->guard();$sql='SELECT id,CONCAT_WS(" ",gelar_depan,nama,gelar) nama,nip,kd_opd,jabatan,email,kontak_person FROM db_asn_pemda_neo WHERE kd_wilayah=? AND is_deleted=0 AND disable=0 AND COALESCE(aktif,1)=1';$p=[$u['kd_wilayah']];if(!in_array($u['type_user']??'',['super_admin','admin_wilayah'],true)){$sql.=' AND kd_opd=?';$p[]=$u['kd_opd'];}$sql.=' ORDER BY nama';echo JsonResponse::success('Daftar pegawai sesuai wilayah/OPD',[],DB::getInstance()->query($sql,$p)->fetchAll());}catch(Throwable$e){echo JsonResponse::error($e->getMessage(),403);}}
-  public function save(){header('Content-Type: application/json;charset=UTF-8');try{$u=$this->guard();$db=DB::getInstance();$id=(int)($_POST['id']??0);$role=(string)($_POST['type_user']??'');if(!in_array($role,$this->roles($u),true))throw new InvalidArgumentException('Role tidak boleh ditetapkan oleh pengelola ini');$employeeId=(int)($_POST['pegawai_id']??0);$employee=$db->query('SELECT id,kd_wilayah,kd_opd,CONCAT_WS(" ",gelar_depan,nama,gelar) nama,nip,email,kontak_person FROM db_asn_pemda_neo WHERE id=? AND kd_wilayah=? AND is_deleted=0 AND disable=0 LIMIT 1',[$employeeId,$u['kd_wilayah']])->fetch();if(!$employee)throw new InvalidArgumentException('Pilih pegawai aktif dari wilayah yang sama');if(!in_array($u['type_user']??'',['super_admin','admin_wilayah'],true)&&$employee['kd_opd']!==($u['kd_opd']??null))throw new RuntimeException('Pegawai bukan dari OPD pengelola');$username=trim((string)($_POST['username']??''));$email=trim((string)($_POST['email']??$employee['email']??''));if($username===''||$email==='')throw new InvalidArgumentException('Username dan email wajib diisi');$data=['pegawai_id'=>$employeeId,'username'=>$username,'email'=>$email,'nama'=>$employee['nama'],'nip'=>$employee['nip'],'type_user'=>$role,'kontak_person'=>$employee['kontak_person']??'','kd_wilayah'=>$employee['kd_wilayah'],'kd_opd'=>$employee['kd_opd'],'nama_org'=>trim((string)($_POST['nama_org']??$u['nama_org']??'OPD')),'tahun'=>$u['tahun'],'disable'=>!empty($_POST['disable'])?1:0,'disable_login'=>!empty($_POST['disable'])?1:0];$password=(string)($_POST['password']??'');if(!$id&&strlen($password)<8)throw new InvalidArgumentException('Password awal minimal 8 karakter');if($password!=='')$data['password']=password_hash($password,PASSWORD_DEFAULT);if($db->query('SELECT id FROM user_sesendok_biila WHERE (username=? OR email=?) AND id<>? LIMIT 1',[$username,$email,$id])->fetch())throw new InvalidArgumentException('Username atau email sudah digunakan');if($id){$target=$db->query('SELECT id,kd_wilayah,kd_opd,type_user FROM user_sesendok_biila WHERE id=?',[$id])->fetch();if(!$target||!$this->canTouch($u,$target))throw new RuntimeException('User bukan dalam lingkup pengelola');$db->update('user_sesendok_biila',$data,'WHERE id=?',[$id]);}else{$data['tgl_daftar']=date('Y-m-d H:i:s');$data['photo']='default.jpeg';$id=$db->insert('user_sesendok_biila',$data);}echo JsonResponse::success('User berhasil disimpan dari master kepegawaian',['id'=>$id]);}catch(Throwable$e){echo JsonResponse::error($e->getMessage(),400);}}
-  public function delete(){header('Content-Type: application/json;charset=UTF-8');try{$u=$this->guard();$id=(int)($_POST['id']??0);$db=DB::getInstance();$target=$db->query('SELECT id,kd_wilayah,kd_opd,type_user FROM user_sesendok_biila WHERE id=?',[$id])->fetch();if(!$target||!$this->canTouch($u,$target))throw new RuntimeException('User bukan dalam lingkup pengelola');$db->update('user_sesendok_biila',['disable'=>1,'disable_login'=>1],'WHERE id=?',[$id]);$db->query('UPDATE user_subkegiatan_neo SET is_deleted=1 WHERE user_id=?',[$id]);echo JsonResponse::success('User dinonaktifkan dan penugasannya dicabut');}catch(Throwable$e){echo JsonResponse::error($e->getMessage(),403);}}
-  private function canTouch(array$u,array$target):bool{if(!in_array($target['type_user'],$this->roles($u),true))return false;if(($u['type_user']??'')==='super_admin')return true;if($target['kd_wilayah']!==($u['kd_wilayah']??null))return false;if(($u['type_user']??'')==='admin_wilayah')return true;return$target['kd_opd']===($u['kd_opd']??null);}
+    private const REGIONAL = ['super_admin', 'admin_wilayah'];
+    private const ASSIGNABLE = ['pa_kpa', 'ppk', 'pptk', 'ppk_skpd', 'bendahara', 'pejabat_pengadaan', 'pokja_ulp', 'staf_opd', 'viewer'];
+
+    private function guard(): array
+    {
+        if (!Auth::check()) throw new RuntimeException('Sesi login tidak valid.');
+        $user = Auth::user();
+        if (!in_array($user['type_user'], OpdMenuAccess::USER_MANAGERS, true)) {
+            throw new RuntimeException('Pengguna tidak memiliki akses untuk mengelola user OPD.');
+        }
+        return $user;
+    }
+
+    private function roles(array $user): array
+    {
+        if ($this->regional($user)) return array_merge(['admin_opd', 'kepala_opd'], self::ASSIGNABLE);
+        if ($user['type_user'] === 'pa_kpa') return array_values(array_diff(self::ASSIGNABLE, ['pa_kpa']));
+        return self::ASSIGNABLE;
+    }
+
+    private function regional(array $user): bool
+    {
+        return in_array($user['type_user'], self::REGIONAL, true);
+    }
+
+    public function index(): void
+    {
+        try {
+            $user = $this->guard();
+            $roles = $this->roles($user);
+            $roleMatrix = require __DIR__.'/../Config/role_matrix.php';
+            $this->view('pengaturan/user_opd', [
+                'roles' => $roles,
+                'roleMatrix' => $roleMatrix,
+                'menuAccess' => OpdMenuAccess::matrix(array_keys($roleMatrix)),
+                'user' => $user,
+                'regional' => $this->regional($user),
+                'officialScopeReady' => OpdMenuAccess::hasOpdYear(Auth::scopedUser()),
+                'canManageOfficials' => in_array($user['type_user'], OpdMenuAccess::PERSONNEL_EDITORS, true),
+                'canAssign' => in_array($user['type_user'], UserSubActivityAssignments::MANAGERS, true),
+                'assignmentRoles' => UserSubActivityAssignments::ROLES,
+            ]);
+        } catch (Throwable $e) {
+            http_response_code(403);
+            echo htmlspecialchars($e->getMessage());
+        }
+    }
+
+    public function list(): void
+    {
+        $this->json(function (array $user, DB $db) {
+            $roles = $this->roles($user);
+            $sql = 'SELECT id,pegawai_id,username,email,nama,nip,kd_opd,nama_org,kd_wilayah,type_user,tahun,kontak_person,
+                    (disable=1 OR disable_login=1) AS disable FROM user_sesendok_biila WHERE kd_wilayah=?';
+            $params = [$user['kd_wilayah']];
+            if (!$this->regional($user)) {
+                $sql .= ' AND kd_opd=?';
+                $params[] = $user['kd_opd'];
+            }
+            $placeholders = implode(',', array_fill(0, count($roles), '?'));
+            $rows = $db->query("$sql AND type_user IN ($placeholders) ORDER BY nama", [...$params, ...$roles])->fetchAll();
+            return JsonResponse::success('Daftar user OPD', [], $rows);
+        });
+    }
+
+    public function employees(): void
+    {
+        $this->json(function (array $user, DB $db) {
+            [$sql, $params] = $this->employeeQuery($user);
+            $rows = $db->query("$sql ORDER BY nama,id", $params)->fetchAll();
+            return JsonResponse::success('Daftar ASN sesuai lingkup pengelola', [], $rows);
+        });
+    }
+
+    private function employeeQuery(array $user): array
+    {
+        $sql = 'SELECT id,kd_wilayah,kd_opd,CONCAT_WS(" ",NULLIF(gelar_depan,""),nama,NULLIF(gelar,"")) AS nama,
+                nip,email,kontak_person FROM db_asn_pemda_neo
+                WHERE kd_wilayah=? AND is_deleted=0 AND disable=0 AND COALESCE(aktif,1)=1';
+        $params = [$user['kd_wilayah']];
+        if (!$this->regional($user)) {
+            $sql .= ' AND kd_opd=?';
+            $params[] = $user['kd_opd'];
+        }
+        return [$sql, $params];
+    }
+
+    private function employee(DB $db, array $user, int $id): array
+    {
+        [$sql, $params] = $this->employeeQuery($user);
+        $employee = $db->query("$sql AND id=?", [...$params, $id])->fetch();
+        if (!$employee) throw new InvalidArgumentException('Pilih ASN aktif dari wilayah atau OPD yang dikelola.');
+        return $employee;
+    }
+
+    private function target(DB $db, array $user, int $id, bool $lock = false): array
+    {
+        $row = $db->query(
+            'SELECT id,pegawai_id,kd_wilayah,kd_opd,type_user,nama_org FROM user_sesendok_biila WHERE id=?'.($lock ? ' FOR UPDATE' : ''),
+            [$id]
+        )->fetch();
+        if (!$row || !in_array($row['type_user'], $this->roles($user), true)
+            || $row['kd_wilayah'] !== $user['kd_wilayah']
+            || (!$this->regional($user) && $row['kd_opd'] !== $user['kd_opd'])) {
+            throw new InvalidArgumentException('User di luar lingkup pengelola.');
+        }
+        return $row;
+    }
+
+    private function scope(array $user, array $employee): array
+    {
+        $year = (int)($user['tahun'] ?? 0);
+        if (!$year || empty($employee['kd_opd'])) throw new InvalidArgumentException('OPD ASN dan tahun aktif harus tersedia.');
+        return [$employee['kd_wilayah'], $employee['kd_opd'], $year];
+    }
+
+    public function assignments(): void
+    {
+        $this->json(function (array $user, DB $db) {
+            $id = (int)($_GET['id'] ?? 0);
+            $target = $id ? $this->target($db, $user, $id) : null;
+            $employee = $this->employee($db, $user, (int)($_GET['pegawai_id'] ?? 0));
+            $scope = $this->scope($user, $employee);
+            $service = new UserSubActivityAssignments($db);
+            $role = (string)($_GET['type_user'] ?? '');
+            if (!in_array($role, $this->roles($user), true)) throw new InvalidArgumentException('Role di luar kewenangan pengelola.');
+            $sameScope = $target && (int)$target['pegawai_id'] === (int)$employee['id']
+                && $target['kd_opd'] === $employee['kd_opd'] && $target['type_user'] === $role;
+            $rows = $service->rows($sameScope ? $id : 0, $scope);
+            return JsonResponse::success('Penugasan subkegiatan', [], [
+                'scope' => $scope,
+                'options' => $service->options($scope),
+                'assignments' => $rows,
+                'revision' => $service->revision($rows),
+            ]);
+        });
+    }
+
+    public function save(): void
+    {
+        $this->json(function (array $user, DB $db) {
+            $role = (string)($_POST['type_user'] ?? '');
+            if (!in_array($role, $this->roles($user), true)) throw new InvalidArgumentException('Role di luar kewenangan pengelola.');
+            $employee = $this->employee($db, $user, (int)($_POST['pegawai_id'] ?? 0));
+            $id = (int)($_POST['id'] ?? 0);
+            $username = trim((string)($_POST['username'] ?? ''));
+            $email = trim((string)($_POST['email'] ?? ''));
+            $password = (string)($_POST['password'] ?? '');
+            if ($username === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                throw new InvalidArgumentException('Isi username dan email login yang valid.');
+            }
+            if ((!$id || $password !== '') && strlen($password) < 8) {
+                throw new InvalidArgumentException('Password minimal 8 karakter.');
+            }
+            $disable = empty($_POST['disable']) ? 0 : 1;
+            $db->begin();
+            $target = $id ? $this->target($db, $user, $id, true) : null;
+            $scopeChanged = $target && ($target['type_user'] !== $role || $target['kd_opd'] !== $employee['kd_opd']
+                || (int)$target['pegawai_id'] !== (int)$employee['id']);
+            $org = $db->query(
+                'SELECT uraian FROM organisasi_neo WHERE kode=? AND kd_wilayah=? AND is_deleted=0 ORDER BY disable,id DESC LIMIT 1',
+                [$employee['kd_opd'], $employee['kd_wilayah']]
+            )->fetchColumn();
+            $data = [
+                'pegawai_id' => $employee['id'], 'username' => $username, 'email' => $email,
+                'nama' => $employee['nama'], 'nip' => $employee['nip'], 'type_user' => $role,
+                'kontak_person' => $employee['kontak_person'] ?? '', 'kd_wilayah' => $employee['kd_wilayah'],
+                'kd_opd' => $employee['kd_opd'], 'nama_org' => $org ?: (($target['kd_opd'] ?? null) === $employee['kd_opd'] ? $target['nama_org'] : ($employee['kd_opd'] ?: 'OPD')),
+                'disable' => $disable, 'disable_login' => $disable,
+            ];
+            if ($password !== '') $data['password'] = password_hash($password, PASSWORD_DEFAULT);
+            if ($db->query('SELECT id FROM user_sesendok_biila WHERE (username=? OR email=?) AND id<>? LIMIT 1', [$username, $email, $id])->fetch()) {
+                throw new InvalidArgumentException('Username atau email sudah digunakan.');
+            }
+            if ($target) {
+                $db->update('user_sesendok_biila', $data, 'WHERE id=?', [$id]);
+            } else {
+                $data['tahun'] = $user['tahun'];
+                $data['tgl_daftar'] = date('Y-m-d H:i:s');
+                $id = $db->insert('user_sesendok_biila', $data);
+            }
+            $service = new UserSubActivityAssignments($db);
+            if ($scopeChanged) $service->revoke($id);
+            if (isset($_POST['assignments'])) {
+                $this->saveAssignments($service, $user, $employee, $id, $role);
+            }
+            $db->commit();
+            return JsonResponse::success('User berhasil disimpan dari master kepegawaian', ['id' => $id]);
+        });
+    }
+
+    private function saveAssignments(UserSubActivityAssignments $service, array $user, array $employee, int $id, string $role): void
+    {
+        if (!in_array($user['type_user'], UserSubActivityAssignments::MANAGERS, true) || !isset(UserSubActivityAssignments::ROLES[$role])) {
+            throw new InvalidArgumentException('Pengelola atau role ini tidak dapat mengubah penugasan subkegiatan.');
+        }
+        $scope = $this->scope($user, $employee);
+        $rows = $service->rows($id, $scope);
+        $submittedScope = json_decode((string)($_POST['assignment_scope'] ?? ''), true);
+        if ($submittedScope !== $scope || $service->revision($rows) !== ($_POST['assignment_revision'] ?? '')) {
+            throw new InvalidArgumentException('Penugasan atau tahun aktif sudah berubah. Buka ulang editor.');
+        }
+        $entries = json_decode((string)$_POST['assignments'], true);
+        if (!is_array($entries) || !array_is_list($entries)) throw new InvalidArgumentException('Format penugasan tidak valid.');
+        $service->replace($id, $scope, $role, $entries, $rows, $user['username']);
+    }
+
+    public function delete(): void
+    {
+        $this->json(function (array $user, DB $db) {
+            $id = (int)($_POST['id'] ?? 0);
+            $db->begin();
+            $this->target($db, $user, $id, true);
+            $db->update('user_sesendok_biila', ['disable' => 1, 'disable_login' => 1], 'WHERE id=?', [$id]);
+            (new UserSubActivityAssignments($db))->revoke($id);
+            $db->commit();
+            return JsonResponse::success('User dinonaktifkan dan penugasannya dicabut');
+        });
+    }
+
+    private function json(callable $action): void
+    {
+        header('Content-Type: application/json;charset=UTF-8');
+        try {
+            $user = $this->guard();
+        } catch (Throwable $e) {
+            echo JsonResponse::error($e->getMessage(), 403);
+            return;
+        }
+        $db = null;
+        try {
+            $db = DB::getInstance();
+            echo $action($user, $db);
+        } catch (Throwable $e) {
+            if ($db && $db->inTransaction()) $db->rollback();
+            echo JsonResponse::error($e->getMessage(), 400);
+        }
+    }
 }

@@ -200,6 +200,7 @@ return [
   '/user_pemda' => ['UserOpdController', 'index'],
   '/user_opd/list' => ['UserOpdController', 'list'],
   '/user_opd/employees' => ['UserOpdController', 'employees'],
+  '/user_opd/assignments' => ['UserOpdController', 'assignments'],
   '/user_opd/save' => ['UserOpdController', 'save'],
   '/user_opd/delete' => ['UserOpdController', 'delete'],
   /*

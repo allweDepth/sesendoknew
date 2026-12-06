@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/OpdMenuAccess.php';
 
 require_once __DIR__ . '/../Core/DB.php';
 require_once __DIR__ . '/../Core/Auth.php';
@@ -18,8 +19,8 @@ class LaporanKeuanganService
 
   private const BALANCE_TABLE = 'laporan_neraca_saldo_neo';
   private const NOTE_TABLE = 'laporan_calk_neo';
-  private const READ_ROLES = ['super_admin', 'admin_wilayah', 'tapd', 'admin_opd', 'kepala_opd', 'pa_kpa', 'bendahara'];
-  private const WRITE_ROLES = ['super_admin', 'admin_wilayah', 'admin_opd', 'kepala_opd', 'pa_kpa', 'bendahara'];
+  private const READ_ROLES = OpdMenuAccess::FINANCIAL_READERS;
+  public const WRITE_ROLES = ['super_admin', 'admin_wilayah', 'admin_opd', 'kepala_opd', 'pa_kpa', 'bendahara'];
   private const NOTE_SECTIONS = [
     'umum' => 'Informasi Umum',
     'kebijakan' => 'Kebijakan Akuntansi',

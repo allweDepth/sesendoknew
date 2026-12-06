@@ -1,5 +1,6 @@
 <?php
 
+require_once __DIR__.'/../Services/OpdMenuAccess.php';
 require_once __DIR__ . '/../Core/Controller.php';
 require_once __DIR__ . '/../Core/Auth.php';
 require_once __DIR__ . '/../Core/DB.php';
@@ -8,7 +9,7 @@ require_once __DIR__ . '/../Services/MapsShapefileWriter.php';
 
 class MapsController extends Controller
 {
-    private const MANAGER_ROLES = ['admin_opd', 'kepala_opd', 'pa_kpa'];
+    private const MANAGER_ROLES = OpdMenuAccess::MAP_MANAGERS;
     private const MAX_FILE_BYTES = 32 * 1024 * 1024;
     private const MAX_LAYER_BYTES = 96 * 1024 * 1024;
     private const SHAPEFILE_COMPONENTS = [

@@ -19,7 +19,7 @@ final class ProcurementDocumentService
 {
     private DB $db;
     private array $user;
-    private const EDIT_ROLES=['super_admin','admin_wilayah','admin_opd','kepala_opd','pa_kpa','ppk','pejabat_pengadaan','pokja_ulp'];
+    public const EDIT_ROLES=['super_admin','admin_wilayah','admin_opd','kepala_opd','pa_kpa','ppk','pejabat_pengadaan','pokja_ulp'];
 
     public function __construct(array $user=[]){$this->db=DB::getInstance();$this->user=Auth::scopedUser()?:$user;
         if(!empty($this->user['kd_opd'])){$kop=OfficialLetterheadPdfService::settings($this->user);foreach(['nama_opd'=>'nama_opd','nama_pemerintah'=>'nama_pemda','alamat'=>'alamat_opd'] as $from=>$to)if(!empty($kop[$from]))$this->user[$to]=$kop[$from];}

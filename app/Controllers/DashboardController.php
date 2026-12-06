@@ -2,6 +2,7 @@
 require_once __DIR__.'/../Core/Auth.php';
 require_once __DIR__.'/../Core/DB.php';
 require_once __DIR__.'/../Services/BudgetScheduleService.php';
+require_once __DIR__.'/../Services/OpdMenuAccess.php';
 require_once __DIR__.'/../Services/JsonResponse.php';
 require_once __DIR__ . '/../Services/WallchatDeviceService.php';
 
@@ -9,6 +10,11 @@ class DashboardController extends Controller {
  public function index(){
   if(!Auth::check()){header('Location: '.app_url('/'));exit;}$u=Auth::scopedUser();$db=DB::getInstance();$year=(int)($u['tahun']??date('Y'));$module=preg_replace('/[^a-z_]/','',(string)($_GET['mod']??'utama'))?:'utama';
   $labels=['utama'=>'Dashboard Utama','referensi'=>'Referensi','standar_harga'=>'Standar Harga','usulan'=>'Usulan','perencanaan'=>'Perencanaan','penganggaran'=>'Penganggaran','kontrak'=>'Kontrak','realisasi'=>'Realisasi','laporan_keuangan'=>'Laporan Keuangan','sakip'=>'SAKIP & Kinerja','kepegawaian'=>'Kepegawaian','tata_naskah'=>'Tata Naskah','user_role'=>'User & Role OPD','berita'=>'Berita','pesan'=>'Pesan','profil'=>'Profil'];if(!isset($labels[$module]))$module='utama';
+  if ($module === 'user_role' && !in_array($u['type_user'] ?? '', OpdMenuAccess::USER_MANAGERS, true)) {
+   http_response_code(403);
+   echo '<div class="ui negative message">Role ini tidak memiliki akses ke User &amp; Role OPD.</div>';
+   return;
+  }
   $scope='kd_wilayah=?';$params=[$u['kd_wilayah']??''];if(!empty($u['kd_opd'])&&$u['kd_opd']!=='0'){$scope.=' AND kd_opd=?';$params[]=$u['kd_opd'];}$annual=$scope.' AND tahun=? AND is_deleted=0';$ap=[...$params,$year];
   $count=static function($db,$table,$where,$p){try{return(int)$db->query("SELECT COUNT(*) n FROM `$table` WHERE $where",$p)->fetch()['n'];}catch(Throwable $e){return 0;}};$sum=static function($db,$table,$field,$where,$p){try{return(float)$db->query("SELECT COALESCE(SUM(`$field`),0) n FROM `$table` WHERE $where",$p)->fetch()['n'];}catch(Throwable $e){return 0;}};
   $cards=[];$add=static function(&$cards,$label,$value,$icon,$tone='blue',$hint=''){ $cards[]=compact('label','value','icon','tone','hint');};

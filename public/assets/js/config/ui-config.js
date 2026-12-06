@@ -1173,6 +1173,8 @@ UIConfig.pejabat_tahunan = {layout:{columns:1},validation:{jenis_pejabat:{requir
 	{tag:"fieldTextarea",prop:{label:"Keterangan",name:"keterangan"}}
 ]}};
 
+UIConfig.pejabat_tahunan_kelola = UIConfig.pejabat_tahunan;
+
 UIConfig.global_print = {
 	layout: { columns: 2 },
 	form: {

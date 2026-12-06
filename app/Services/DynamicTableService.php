@@ -9,6 +9,7 @@ require_once __DIR__ . '/BudgetScheduleService.php';
 require_once __DIR__ . '/ProcurementDocumentService.php';
 require_once __DIR__ . '/ProcurementContractTypeService.php';
 require_once __DIR__ . '/AsnHistoryService.php';
+require_once __DIR__ . '/OpdMenuAccess.php';
 
 /**
  * ============================================================
@@ -176,6 +177,9 @@ PERUBAHAN:
 
       $table = $profile['table'];
 
+      if ($req && isset($this->profiles[$req]) && in_array($tbl, ['pejabat_tahunan', 'pejabat_tahunan_kelola', 'penugasan_subkegiatan'], true)) {
+        throw new InvalidArgumentException('Profil Pejabat Tahunan dan penugasan tidak dapat menggunakan tabel pengganti.');
+      }
       if ($req && $tbl !== 'mapping' && isset($this->profiles[$req])) {
         $reqProfile = $this->profiles[$req];
         $table = $reqProfile['table'];
@@ -614,73 +618,10 @@ ROLE AUTHORIZATION (TIDAK DIUBAH)
 ========================================================= */
   private function authorize(string $action, string $table): void
   {
-    $role = $this->user['type_user'] ?? 'viewer';
-
-    if ($table === 'pengaturan_neo' && in_array($action, ['add','edit','delete'], true)) {
-      if (!in_array($role, ['super_admin','admin_wilayah'], true) || $action === 'delete') throw new RuntimeException('Jadwal hanya dapat dikelola melalui pengaturan jadwal TAPD; konfigurasi wilayah oleh administrator.');
+    if (in_array($action, ['add', 'edit', 'delete'], true) && $table !== 'pengaturan_neo') {
+      $this->enforceBudgetSchedule($table);
     }
-    if (in_array($action, ['add','edit','delete'], true)) $this->enforceBudgetSchedule($table);
-    $matrix = require __DIR__ . '/../Config/role_matrix.php';
-    if ($role === 'editor') $role = 'staf_opd';
-    if ($role === 'user') $role = 'viewer';
-    if (in_array($action, ['add', 'edit', 'delete'], true)) {
-      $technicalProfiles = ['rekening_kegiatan', 'satuan', 'mapping', 'aset', 'akun', 'sumber_dana', 'ssh', 'hspk', 'asb', 'sbu'];
-      $referenceProfile = $this->activeProfileKey;
-      if (in_array($referenceProfile, $technicalProfiles, true)) {
-        if ($action === 'delete' || $role !== 'tapd') throw new Exception('Referensi teknis hanya dapat ditambah atau diubah oleh TAPD; role lain hanya dapat melihat.');
-        return;
-      }
-      if ($referenceProfile === 'organisasi') {
-        if ($action === 'delete' || $role !== 'admin_wilayah') throw new Exception('Referensi OPD hanya dapat ditambah atau diubah oleh Admin Wilayah.');
-        return;
-      }
-      if ($referenceProfile === 'wilayah') {
-        if ($action === 'delete' || $role !== 'super_admin') throw new Exception('Referensi wilayah hanya dapat ditambah atau diubah oleh Super Admin.');
-        return;
-      }
-      $personnelProfiles = ['asn', 'pppk', 'riwayat_jabatan', 'riwayat_pangkat', 'cuti', 'sk_pegawai', 'absensi', 'dokumen_pegawai'];
-      if (in_array($referenceProfile, $personnelProfiles, true)) {
-        if (!in_array($role, ['admin_wilayah', 'admin_opd', 'kepala_opd', 'pa_kpa'], true)) throw new Exception('Data kepegawaian hanya dapat dikelola Admin Wilayah, Admin OPD, Kepala OPD, atau PA/KPA sesuai lingkupnya.');
-        return;
-      }
-      $sakipProfiles = ['iku_opd', 'pohon_kinerja', 'perjanjian_kinerja', 'perjanjian_kinerja_detail', 'pengukuran_kinerja', 'evaluasi_renstra', 'evaluasi_renja', 'renja_kinerja'];
-      if (in_array($referenceProfile, $sakipProfiles, true)) {
-        if (!in_array($role, ['admin_opd', 'kepala_opd', 'pa_kpa'], true)) throw new Exception('Dokumen SAKIP hanya dapat dikelola pengelola OPD; role lain memperoleh akses baca sesuai lingkup.');
-        return;
-      }
-    }
-    if (!in_array($action, $matrix[$role]['actions'] ?? [], true)) {
-      throw new Exception("Role " . ($matrix[$role]['label'] ?? $role) . " tidak diizinkan melakukan aksi $action. Lingkup akses: " . ($matrix[$role]['scope'] ?? 'tidak ditentukan'));
-    }
-
-    // Membuat/mengubah daftar subkegiatan adalah kewenangan PA/KPA atau
-    // Kepala OPD. PPTK/PPK/staf tetap dapat mengelola rincian anggaran pada
-    // subkegiatan yang ditugaskan, tetapi tidak dapat mengubah master ini.
-    if ($table === 'group_sub_kegiatan' && in_array($action, ['add', 'edit', 'delete'], true)) {
-      $managers = ['super_admin', 'admin_wilayah', 'admin_opd', 'kepala_opd', 'pa_kpa'];
-      if (!in_array($role, $managers, true)) {
-        throw new Exception('Hanya Kepala OPD/PA/KPA yang dapat mengelola daftar subkegiatan.');
-      }
-    }
-    if ($table === 'pejabat_tahunan_neo' && in_array($action, ['add', 'edit', 'delete'], true)) {
-      if (!in_array($role, ['admin_wilayah', 'admin_opd', 'kepala_opd', 'pa_kpa'], true)) {
-        throw new Exception('Pejabat Tahunan hanya dapat dikelola Admin Wilayah, Admin OPD, Kepala OPD, atau PA/KPA sesuai lingkupnya.');
-      }
-      if (empty($this->user['kd_wilayah']) || empty($this->user['kd_opd']) || $this->user['kd_opd'] === '0' || empty($this->user['tahun'])) {
-        throw new Exception('Pilih satu OPD dan tahun aktif untuk mengelola Pejabat Tahunan.');
-      }
-    }
-    if ($table === 'user_subkegiatan_neo' && in_array($action, ['add', 'edit', 'delete'], true)) {
-      if (!in_array($role, ['admin_wilayah', 'kepala_opd'], true)) {
-        throw new Exception('Penetapan pejabat dan sub kegiatan hanya menjadi kewenangan Kepala OPD atau administrator regional.');
-      }
-    }
-    if (
-      $table === 'rpjmd_kabupaten_neo' && in_array($action, ['add', 'edit', 'delete'], true)
-      && !in_array($role, ['super_admin', 'admin_wilayah'], true)
-    ) {
-      throw new Exception('RPJMD Kabupaten hanya dapat dikelola Admin Kabupaten; pengguna lain hanya dapat melihat.');
-    }
+    OpdMenuAccess::authorizeTable($this->user, $action, $table, $this->activeProfileKey);
   }
 
   /* =========================================================

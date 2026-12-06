@@ -29,6 +29,8 @@ use PhpOffice\PhpSpreadsheet\Style\Border;
 
 class KontrakRealisasiService
 {
+  public const READ_ONLY_ROLES = ['tapd', 'viewer', 'user'];
+
   private DB $db;
   private array $user;
   private ?array $lraBudgetRowsCache = null;
@@ -49,7 +51,7 @@ class KontrakRealisasiService
 
   private function assertCanWrite(): void
   {
-    if (in_array($this->user['type_user']??'viewer',['tapd','viewer','user'],true)) throw new RuntimeException('Role ini hanya dapat membaca dan mengekspor data kontrak/realisasi.');
+    if (in_array($this->user['type_user']??'viewer',self::READ_ONLY_ROLES,true)) throw new RuntimeException('Role ini hanya dapat membaca dan mengekspor data kontrak/realisasi.');
   }
 
   public function summary(): array
