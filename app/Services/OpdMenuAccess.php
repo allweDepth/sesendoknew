@@ -1,6 +1,6 @@
 <?php
 
-require_once __DIR__.'/UserSubActivityAssignments.php';
+require_once __DIR__.'/BudgetDetailAccess.php';
 
 final class OpdMenuAccess
 {
@@ -37,6 +37,18 @@ final class OpdMenuAccess
           throw new RuntimeException('Data ASN hanya dapat dikelola Admin Wilayah, Admin OPD, Kepala OPD, atau PA/KPA.');
         }
         return;
+      }
+    }
+
+    if (in_array($action, ['add','edit','delete'], true)) {
+      if (in_array($table, BudgetDetailAccess::TABLES, true)) {
+        if (!BudgetDetailAccess::allowsRole($user, $action)) {
+          throw new RuntimeException('Role ini tidak diizinkan melakukan aksi tersebut pada rincian anggaran.');
+        }
+        return;
+      }
+      if (BudgetScheduleService::stage($table) === 'renstra' && !in_array($role, BudgetDetailAccess::MANAGERS, true)) {
+        throw new RuntimeException('Renstra dikelola oleh pengelola OPD sesuai lingkupnya.');
       }
     }
 

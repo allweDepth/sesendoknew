@@ -135,11 +135,13 @@ class UserOpdController extends Controller
             if (!in_array($role, $this->roles($user), true)) throw new InvalidArgumentException('Role di luar kewenangan pengelola.');
             $sameScope = $target && (int)$target['pegawai_id'] === (int)$employee['id']
                 && $target['kd_opd'] === $employee['kd_opd'] && $target['type_user'] === $role;
-            $rows = $service->rows($sameScope ? $id : 0, $scope);
+            $manuallyAssignable = isset(UserSubActivityAssignments::ROLES[$role]);
+            $rows = $service->rows($sameScope && $manuallyAssignable ? $id : 0, $scope);
             return JsonResponse::success('Penugasan subkegiatan', [], [
                 'scope' => $scope,
-                'options' => $service->options($scope),
+                'options' => $manuallyAssignable ? $service->options($scope) : [],
                 'assignments' => $rows,
+                'official_assignments' => $service->officialRows((int)$employee['id'], $scope, $role),
                 'revision' => $service->revision($rows),
             ]);
         });

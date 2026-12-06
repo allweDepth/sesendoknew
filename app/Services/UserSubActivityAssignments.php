@@ -13,6 +13,83 @@ final class UserSubActivityAssignments
 
     public function __construct(private DB $db) {}
 
+    private const SCOPED_ROLES = ['ppk','pptk','staf_opd','editor','viewer','user','pejabat_pengadaan','pokja_ulp'];
+    private const OFFICIAL_ROLES = ['ppk' => 'PPK', 'pptk' => 'PPTK'];
+
+    public static function isScoped(array $user): bool
+    {
+        return in_array($user['type_user'] ?? 'viewer', self::SCOPED_ROLES, true);
+    }
+
+    public static function userScope(array $user): array
+    {
+        return [$user['kd_wilayah'] ?? '', $user['kd_opd'] ?? '', (int)($user['tahun'] ?? 0)];
+    }
+
+    public function officialRows(int $employeeId, array $scope, string $role): array
+    {
+        return $this->db->query(
+            "SELECT id,kd_sub_keg,jenis_pejabat AS peran,nomor_sk,berlaku_mulai,berlaku_sampai,
+                (jenis_pejabat=?) AS matches_login_role,
+                CASE WHEN CURDATE()<berlaku_mulai THEN 'Terjadwal' WHEN CURDATE()>berlaku_sampai THEN 'Berakhir' ELSE 'Aktif' END AS status
+             FROM pejabat_tahunan_neo WHERE pegawai_id=? AND kd_wilayah=? AND kd_opd=? AND tahun=? AND jenis_pejabat IN ('PPK','PPTK')
+               AND is_deleted=0 AND COALESCE(kd_sub_keg,'')<>'' ORDER BY kd_sub_keg,berlaku_mulai,id",
+            [self::OFFICIAL_ROLES[$role] ?? '', $employeeId, ...$scope]
+        )->fetchAll();
+    }
+
+    public function activeCodes(array $user, string $flag = 'dapat_lihat'): array
+    {
+        [$sql, $params] = self::grantQuery($user, $flag, 's.kd_wilayah=? AND s.kd_opd=? AND s.tahun=?', self::userScope($user));
+        return $this->db->query($sql, $params)->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    public function permits(array $user, string $code, string $flag = 'dapat_lihat'): bool
+    {
+        if (!self::isScoped($user)) return true;
+        return $code !== '' && in_array($code, $this->activeCodes($user, $flag), true);
+    }
+
+    public static function condition(array $user, string $alias, string $flag = 'dapat_lihat'): array
+    {
+        if (!self::isScoped($user)) return ['', []];
+        if (!preg_match('/^[A-Za-z_]+$/D', $alias)) throw new InvalidArgumentException('Alias penugasan tidak valid.');
+        $fields = ['kd_wilayah','kd_opd','kd_sub_keg'];
+        $filter = implode(' AND ', array_map(
+            static fn($field) => "s.$field COLLATE utf8mb4_unicode_ci=$alias.$field COLLATE utf8mb4_unicode_ci",
+            $fields
+        ))." AND s.tahun=$alias.tahun";
+        [$sql, $params] = self::grantQuery($user, $flag, $filter, []);
+        return [" AND EXISTS ($sql)", $params];
+    }
+
+    private static function grantQuery(array $user, string $flag, string $filter, array $filterArgs): array
+    {
+        if (!in_array($flag, ['dapat_lihat','dapat_input','dapat_hapus'], true)) {
+            throw new InvalidArgumentException('Izin penugasan tidak valid.');
+        }
+        $userId = (int)($user['id'] ?? 0);
+        $active = "s.is_deleted=0 AND s.berlaku_mulai<=CURDATE() AND s.berlaku_sampai>=CURDATE() AND COALESCE(s.kd_sub_keg,'')<>''";
+        $sql = "SELECT s.kd_sub_keg COLLATE utf8mb4_unicode_ci AS kd_sub_keg FROM user_subkegiatan_neo s
+                WHERE s.user_id=? AND s.dapat_lihat=1 AND s.$flag=1 AND $active AND $filter";
+        $params = [$userId, ...$filterArgs];
+        $role = $user['type_user'] ?? '';
+        if (isset(self::OFFICIAL_ROLES[$role]) && ($flag !== 'dapat_hapus' || $role === 'pptk')) {
+            // Derive access from the current account and official record to make
+            // expiry, reassignment and revocation effective without a second write.
+            $sql .= " UNION SELECT s.kd_sub_keg COLLATE utf8mb4_unicode_ci FROM pejabat_tahunan_neo s
+                JOIN user_sesendok_biila u ON u.id=? AND u.pegawai_id=s.pegawai_id
+                  AND BINARY u.kd_wilayah=BINARY s.kd_wilayah AND BINARY u.kd_opd=BINARY s.kd_opd
+                JOIN db_asn_pemda_neo e ON e.id=s.pegawai_id
+                  AND BINARY e.kd_wilayah=BINARY s.kd_wilayah AND BINARY e.kd_opd=BINARY s.kd_opd
+                WHERE u.type_user=? AND u.disable=0 AND u.disable_login=0
+                  AND e.is_deleted=0 AND e.disable=0 AND COALESCE(e.aktif,1)=1
+                  AND s.jenis_pejabat=? AND $active AND $filter";
+            array_push($params, $userId, $role, self::OFFICIAL_ROLES[$role], ...$filterArgs);
+        }
+        return [$sql, $params];
+    }
+
     public function options(array $scope): array
     {
         $sources = ['group_sub_kegiatan', 'renja_neo', 'rka_neo', 'dpa_neo', 'renja_p_neo', 'rka_p_neo', 'dppa_neo'];
@@ -79,7 +156,9 @@ final class UserSubActivityAssignments
                 'view' => empty($entry['view']) ? 0 : 1,
                 'input' => $role !== 'viewer' && !empty($entry['view']) && !empty($entry['input']) ? 1 : 0,
                 'approve' => (int)($old['dapat_setujui'] ?? 0),
-                'delete' => (int)($old['dapat_hapus'] ?? 0),
+                'delete' => $role === 'pptk' && array_key_exists('delete', $entry)
+                    ? (int)(!empty($entry['view']) && !empty($entry['delete']))
+                    : (int)($old['dapat_hapus'] ?? 0),
                 'note' => $old['keterangan'] ?? null,
             ];
         }

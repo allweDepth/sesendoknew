@@ -11,6 +11,7 @@ window.initOpdUsers = function (pageElement) {
     const employeePicker = form.find('.employee-picker');
     const rolePicker = sidebar.find('#opdRole');
     const status = sidebar.find('#opdAssignmentStatus');
+    const officialAssignments = sidebar.find('#opdOfficialAssignments');
     const assignmentRows = sidebar.find('#opdAssignmentRows');
     const addAssignment = sidebar.find('#newOpdAssignment');
     const retry = sidebar.find('#retryOpdAssignments');
@@ -201,7 +202,9 @@ window.initOpdUsers = function (pageElement) {
 
     function addRow(row = {}) {
         const writable = config.canAssign;
-        const allowInput = writable && field('type_user').val() !== 'viewer';
+        const role = field('type_user').val();
+        const allowInput = writable && role !== 'viewer';
+        const allowDelete = writable && role === 'pptk';
         const start = row.berlaku_mulai || `${config.year}-01-01`;
         const end = row.berlaku_sampai || `${config.year}-12-31`;
         const segment = $(`<div class="ui secondary segment opd-assignment-row" data-id="${esc(row.id || 0)}">
@@ -219,6 +222,7 @@ window.initOpdUsers = function (pageElement) {
             <div class="inline fields">
                 <div class="field"><div class="ui checkbox"><input type="checkbox" name="view" ${Number(row.dapat_lihat ?? 1) ? 'checked' : ''} ${writable ? '' : 'disabled'}><label>Lihat</label></div></div>
                 <div class="field"><div class="ui checkbox"><input type="checkbox" name="input" ${Number(row.dapat_input) ? 'checked' : ''} ${allowInput ? '' : 'disabled'}><label>Input</label></div></div>
+                ${role === 'pptk' ? `<div class="field"><div class="ui checkbox"><input type="checkbox" name="delete_budget" ${Number(row.dapat_hapus) ? 'checked' : ''} ${allowDelete ? '' : 'disabled'}><label>Hapus rincian anggaran</label></div></div>` : ''}
             </div>
             ${writable ? '<button type="button" class="ui mini basic red button remove-opd-assignment">Cabut penugasan</button>' : ''}
         </div>`).appendTo(assignmentRows);
@@ -236,9 +240,11 @@ window.initOpdUsers = function (pageElement) {
         segment.find('.ui.checkbox').checkbox();
         const view = segment.find('[name="view"]');
         const input = segment.find('[name="input"]');
+        const removeBudget = segment.find('[name="delete_budget"]');
         if (allowInput) view.on('change', () => {
-            if (!view.prop('checked')) input.prop('checked', false);
-            input.prop('disabled', !view.prop('checked'));
+            const actions = allowDelete ? input.add(removeBudget) : input;
+            if (!view.prop('checked')) actions.prop('checked', false);
+            actions.prop('disabled', !view.prop('checked'));
         }).trigger('change');
     }
 
@@ -247,6 +253,7 @@ window.initOpdUsers = function (pageElement) {
         lookupRequest?.abort();
         assignmentData = null;
         assignmentRows.empty();
+        officialAssignments.empty().prop('hidden', true);
         addAssignment.prop('hidden', true);
         retry.prop('hidden', true);
         updateSave();
@@ -254,10 +261,6 @@ window.initOpdUsers = function (pageElement) {
         const employee = field('pegawai_id').val();
         if (!role || !employee) {
             status.text('Pilih ASN dan role pada tab Akun.');
-            return;
-        }
-        if (!config.assignmentRoles[role]) {
-            status.text('Pengaturan subkegiatan pada editor ini tersedia untuk PPK, PPTK, Pejabat Pengadaan, Staf OPD, dan Viewer.');
             return;
         }
         status.text('Memuat subkegiatan…');
@@ -268,8 +271,21 @@ window.initOpdUsers = function (pageElement) {
                 if (version !== lookupVersion) return;
                 assignmentData = response.data;
                 assignmentData.assignments.forEach(addRow);
+                const officials = assignmentData.official_assignments || [];
+                if (officials.length) {
+                    const codeNames = new Map(assignmentData.options.map(option => [option.code, option.label]));
+                    officialAssignments.html(`<div class="ui segment"><h4 class="ui header">Dari Pejabat Tahunan</h4>
+                        <div class="ui divided relaxed list">${officials.map(row => `<div class="item"><div class="content">
+                            <div class="header">${esc(row.kd_sub_keg)} ${esc(codeNames.get(row.kd_sub_keg))}</div>
+                            <div class="description">${esc(row.peran)} · ${esc(row.berlaku_mulai)} s.d. ${esc(row.berlaku_sampai)}
+                            ${row.nomor_sk ? ` · ${esc(row.nomor_sk)}` : ''}</div>
+                            <span class="ui tiny basic label">${esc(row.status)}</span>
+                            ${Number(row.matches_login_role) ? '' : '<span class="ui tiny basic label">Role login berbeda</span>'}
+                        </div></div>`).join('')}</div></div>`).prop('hidden', false);
+                }
                 const [, opd, year] = assignmentData.scope;
-                const availability = !assignmentData.options.length ? ' Belum ada subkegiatan tersedia.' : '';
+                const availability = !config.assignmentRoles[role] ? ' Hak akun mengikuti lingkup role login.'
+                    : !assignmentData.options.length ? ' Belum ada subkegiatan tersedia.' : '';
                 status.text(`OPD ${opd} · Tahun ${year}.${config.canAssign ? availability : ' Penugasan dikelola oleh Kepala OPD atau Admin Wilayah.'}`);
                 addAssignment.prop('hidden', !config.canAssign || !assignmentData.options.length);
                 updateSave();
@@ -369,12 +385,13 @@ window.initOpdUsers = function (pageElement) {
         const data = Object.fromEntries(form.serializeArray().filter(input =>
             ['id','pegawai_id','username','email','password','type_user','disable'].includes(input.name)
         ).map(input => [input.name, input.value]));
-        if (config.canAssign && assignmentData) {
+        if (config.canAssign && config.assignmentRoles[field('type_user').val()] && assignmentData) {
             const rows = assignmentRows.find('.opd-assignment-row').get().map(row => ({
                 id: row.dataset.id,
                 code: $(row).find('[name="assignment_code"]').val(),
                 start: $(row).find('[name="start"]').val(), end: $(row).find('[name="end"]').val(),
-                view: $(row).find('[name="view"]').prop('checked'), input: $(row).find('[name="input"]').prop('checked')
+                view: $(row).find('[name="view"]').prop('checked'), input: $(row).find('[name="input"]').prop('checked'),
+                delete: $(row).find('[name="delete_budget"]').prop('checked')
             }));
             if (rows.some(row => !row.code || !row.start || !row.end || row.end < row.start)) {
                 return fail('Pilih subkegiatan dan isi masa berlaku tiap penugasan.', 'opd-assignments');

@@ -7,7 +7,7 @@ return [
   'kepala_opd'=>['label'=>'Kepala OPD / Kepala Dinas','scope'=>'satu OPD dan tahun','actions'=>['view','add','edit','delete','approve','manage_users','manage_roles']],
   'pa_kpa'=>['label'=>'PA/KPA','scope'=>'satu OPD dan tahun','actions'=>['view','add','edit','delete','approve']],
   'ppk'=>['label'=>'Pejabat Pembuat Komitmen','scope'=>'subkegiatan yang ditugaskan','actions'=>['view','add','edit','approve_contract']],
-  'pptk'=>['label'=>'PPTK','scope'=>'subkegiatan yang ditugaskan','actions'=>['view','add','edit']],
+  'pptk'=>['label'=>'PPTK','scope'=>'subkegiatan yang ditugaskan. Hapus rincian anggaran memerlukan izin hapus','actions'=>['view','add','edit']],
   'ppk_skpd'=>['label'=>'Pejabat Penatausahaan Keuangan','scope'=>'satu OPD dan tahun','actions'=>['view','add','edit','approve_finance']],
   'bendahara'=>['label'=>'Bendahara','scope'=>'satu OPD dan tahun','actions'=>['view','add','edit','spj']],
   'pejabat_pengadaan'=>['label'=>'Pejabat Pengadaan','scope'=>'paket pada subkegiatan yang ditugaskan','actions'=>['view','add','edit']],

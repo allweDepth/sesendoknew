@@ -14,6 +14,15 @@ $(document).ready(function () {
 		};
 		const path = window.location.pathname.replace(window.APP_BASE_PATH || "", "");
 		const result = (allowed) => ({ add: allowed, edit: allowed, delete: false, import: false });
+		const budgetManagers = ["super_admin","admin_wilayah","admin_opd","kepala_opd","pa_kpa"];
+		if (path.startsWith("/renstra")) {
+			const edit = budgetManagers.includes(role);
+			return {add:edit,edit,delete:edit,import:edit};
+		}
+		if (["rkpd","rkpd_p","renja","renja_p","rka","rka_p","dpa","dppa"].includes(tbl)) {
+			const edit = budgetManagers.includes(role) || ["ppk","pptk","staf_opd","ppk_skpd","bendahara","pejabat_pengadaan","pokja_ulp"].includes(role);
+			return {add:edit,edit,delete:budgetManagers.includes(role) || role === "pptk",import:budgetManagers.includes(role)};
+		}
 		if (path.startsWith("/standar_harga")) return result(role === "tapd");
 		if (path.startsWith("/mapping")) return result(role === "tapd");
 		if (path.startsWith("/referensi")) {

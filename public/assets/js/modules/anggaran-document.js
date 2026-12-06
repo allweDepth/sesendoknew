@@ -14,7 +14,10 @@ class AnggaranDocumentModule extends BaseCrudModule {
 		const table = $("#anggaranDocument").data("table") || paths[path] || "rkpd";
 		super({ moduleName: "anggaran", menuItems: [], useMenu: false });
 		this.table = table;
-		this.canManagePriorities = document.getElementById("anggaranDocument")?.dataset.managePriorities === "1";
+		const access = document.getElementById("anggaranDocument")?.dataset || {};
+		this.canManagePriorities = access.managePriorities === "1";
+		this.canWrite = access.canWrite === "1";
+		this.assignedBudget = access.assigned === "1";
 		this.workspaceEnabled = ["renja","rka","dpa","renja_p","rka_p","dppa"].includes(table);
 		this.collapsedGroups = new Set();
 		this.next = { renja: "rka", rka: "dpa", dpa: "renja_p", renja_p: "rka_p", rka_p: "dppa" };
@@ -47,11 +50,11 @@ class AnggaranDocumentModule extends BaseCrudModule {
 			change = this.changes[this.table],
 			official = !isRkpd,
 			role = window.app?.user?.type_user || "viewer",
-			canWrite = !["tapd", "viewer"].includes(role),
+			canWrite = this.canWrite,
 			canAdvance = ["super_admin", "admin_wilayah", "admin_opd", "kepala_opd", "pa_kpa"].includes(role);
-		this.canWrite = canWrite;
 		$(this.container).html(
-			`<div class="ui container anggaran-hierarchy"><div class="anggaran-hero"><div><small>DOKUMEN PERENCANAAN & ANGGARAN</small><h2>${label} — ${isRkpd ? "Target dan Pagu Sub Kegiatan" : "Rincian Belanja Sub Kegiatan"}</h2><p>${isRkpd ? "RKPD merangkum prioritas, indikator, target, lokasi, kelompok sasaran, dan pagu usulan OPD. Rincian akun disusun pada Renja/RKA hingga DPA." : (canWrite ? "Daftar dimulai dari sub kegiatan. Buka menu pada baris untuk melihat dan mengubah rincian belanja." : "Mode baca regional. Pilih OPD pada bagian atas untuk meninjau dokumen.")}</p></div><div class="ui compact buttons">${canWrite ? `<button class="ui primary button" data-ui="open-form" data-action="add" data-tbl="${this.table}"><i class="plus icon"></i> Tambah Data</button>` : ""}${canAdvance && next ? `<button class="ui teal button" data-phase3-action="advance" data-from="${this.table}" data-to="${next}"><i class="arrow right icon"></i> Proses ${next.toUpperCase()}</button>` : ""}${canAdvance && change ? `<button class="ui orange button" data-phase3-action="advance" data-from="${this.table}" data-to="${change}"><i class="sync icon"></i> Perubahan</button>` : ""}${official ? `<button class="ui button" data-budget-action="recap-excel"><i class="file excel icon"></i> Rekap Excel</button><button class="ui button" data-budget-action="recap-pdf"><i class="file pdf icon"></i> Rekap PDF</button>` : `<button class="ui button" data-budget-action="excel"><i class="file excel icon"></i> Excel</button><button class="ui button" data-budget-action="pdf"><i class="file pdf icon"></i> PDF</button>`}</div></div>${official ? `<div class="ui tiny buttons budget-secondary-export"><button class="ui basic button" data-budget-action="excel"><i class="table icon"></i>${this.table === "rka" ? "RKA Lengkap (Excel)" : "Rincian per Sub Kegiatan (Excel)"}</button><button class="ui basic button" data-budget-action="pdf"><i class="file pdf outline icon"></i>Rincian per Sub Kegiatan (PDF)</button><button class="ui basic button" data-budget-action="tapd"><i class="users icon"></i>Tim Anggaran Daerah</button></div>` : ""}<div id="budgetSummary" class="ui four stackable statistics budget-summary"></div><div id="budgetGroupList"><div class="ui segment"><div class="ui active centered inline loader"></div></div></div></div><div class="ui modal" id="monthlyPlanModal"><i class="close icon"></i><div class="header">Rencana Penarikan Dana per Bulan</div><div class="content"><form class="ui form" id="monthlyPlanForm"><input type="hidden" name="id" required><div class="ui info message" id="monthlyPlanInfo"></div><div class="four fields monthly-fields"></div><div class="ui right labeled input"><input readonly id="monthlyPlanTotal"><div class="ui label">Total Rencana</div></div></form></div><div class="actions"><button class="ui deny button">Batal</button>${canWrite ? '<button class="ui primary button" id="saveMonthlyPlan">Simpan Rencana</button>' : ""}</div></div><div class="ui modal" id="tapdModal"><i class="close icon"></i><div class="header">Tim Anggaran Pemerintah Daerah yang Berlaku</div><div class="content"><div id="tapdActiveList" class="ui relaxed divided list"></div><div class="ui message">Penugasan dipilih otomatis berdasarkan tanggal cetak dan masa berlaku awal-akhir.</div></div></div><div class="ui small modal" id="tapdApprovalModal"><i class="close icon"></i><div class="header">Persetujuan TAPD per Sub Kegiatan</div><div class="content"><input type="hidden" id="approvalSubCode"><div class="ui info message" id="approvalFlowInfo"></div><div class="ui fluid vertical labeled icon buttons"><button class="ui green button" data-approval-scenario="KUNCI"><i class="lock icon"></i>Setujui dan kunci saja</button><button class="ui teal button" data-approval-scenario="KUNCI_SALIN"><i class="copy icon"></i>Setujui, kunci, dan salin/sinkronkan ke dokumen berikutnya</button><button class="ui orange button" data-approval-scenario="KUNCI_GANTI_TUJUAN"><i class="exchange icon"></i>Setujui, kunci, hapus isi lama tujuan, lalu salin ulang</button></div><div class="ui warning message"><b>Ganti tujuan</b> hanya dapat dilakukan bila sub kegiatan pada dokumen tujuan belum dikunci.</div></div><div class="actions"><button class="ui deny button">Batal</button></div></div>`,
+			`<div class="ui container anggaran-hierarchy"><div class="anggaran-hero"><div><small>DOKUMEN PERENCANAAN & ANGGARAN</small><h2>${label} — ${isRkpd ? "Target dan Pagu Sub Kegiatan" : "Rincian Belanja Sub Kegiatan"}</h2><p>${isRkpd ? "RKPD merangkum prioritas, indikator, target, lokasi, kelompok sasaran, dan pagu usulan OPD. Rincian akun disusun pada Renja/RKA hingga DPA." : (canWrite ? "Daftar dimulai dari sub kegiatan. Buka menu pada baris untuk melihat dan mengubah rincian belanja." : "Mode baca regional. Pilih OPD pada bagian atas untuk meninjau dokumen.")}</p></div><div class="ui compact buttons">${canWrite && !this.assignedBudget ? `<button class="ui primary button" data-ui="open-form" data-action="add" data-tbl="${this.table}"><i class="plus icon"></i> Tambah Data</button>` : ""}
+			${canWrite && this.assignedBudget ? '<div id="assignedBudgetAdd" class="ui buttons"></div>' : ''}${canAdvance && next ? `<button class="ui teal button" data-phase3-action="advance" data-from="${this.table}" data-to="${next}"><i class="arrow right icon"></i> Proses ${next.toUpperCase()}</button>` : ""}${canAdvance && change ? `<button class="ui orange button" data-phase3-action="advance" data-from="${this.table}" data-to="${change}"><i class="sync icon"></i> Perubahan</button>` : ""}${official ? `<button class="ui button" data-budget-action="recap-excel"><i class="file excel icon"></i> Rekap Excel</button><button class="ui button" data-budget-action="recap-pdf"><i class="file pdf icon"></i> Rekap PDF</button>` : `<button class="ui button" data-budget-action="excel"><i class="file excel icon"></i> Excel</button><button class="ui button" data-budget-action="pdf"><i class="file pdf icon"></i> PDF</button>`}</div></div>${official ? `<div class="ui tiny buttons budget-secondary-export"><button class="ui basic button" data-budget-action="excel"><i class="table icon"></i>${this.table === "rka" ? "RKA Lengkap (Excel)" : "Rincian per Sub Kegiatan (Excel)"}</button><button class="ui basic button" data-budget-action="pdf"><i class="file pdf outline icon"></i>Rincian per Sub Kegiatan (PDF)</button><button class="ui basic button" data-budget-action="tapd"><i class="users icon"></i>Tim Anggaran Daerah</button></div>` : ""}<div id="budgetSummary" class="ui four stackable statistics budget-summary"></div><div id="budgetGroupList"><div class="ui segment"><div class="ui active centered inline loader"></div></div></div></div><div class="ui modal" id="monthlyPlanModal"><i class="close icon"></i><div class="header">Rencana Penarikan Dana per Bulan</div><div class="content"><form class="ui form" id="monthlyPlanForm"><input type="hidden" name="id" required><div class="ui info message" id="monthlyPlanInfo"></div><div class="four fields monthly-fields"></div><div class="ui right labeled input"><input readonly id="monthlyPlanTotal"><div class="ui label">Total Rencana</div></div></form></div><div class="actions"><button class="ui deny button">Batal</button>${canWrite ? '<button class="ui primary button" id="saveMonthlyPlan">Simpan Rencana</button>' : ""}</div></div><div class="ui modal" id="tapdModal"><i class="close icon"></i><div class="header">Tim Anggaran Pemerintah Daerah yang Berlaku</div><div class="content"><div id="tapdActiveList" class="ui relaxed divided list"></div><div class="ui message">Penugasan dipilih otomatis berdasarkan tanggal cetak dan masa berlaku awal-akhir.</div></div></div><div class="ui small modal" id="tapdApprovalModal"><i class="close icon"></i><div class="header">Persetujuan TAPD per Sub Kegiatan</div><div class="content"><input type="hidden" id="approvalSubCode"><div class="ui info message" id="approvalFlowInfo"></div><div class="ui fluid vertical labeled icon buttons"><button class="ui green button" data-approval-scenario="KUNCI"><i class="lock icon"></i>Setujui dan kunci saja</button><button class="ui teal button" data-approval-scenario="KUNCI_SALIN"><i class="copy icon"></i>Setujui, kunci, dan salin/sinkronkan ke dokumen berikutnya</button><button class="ui orange button" data-approval-scenario="KUNCI_GANTI_TUJUAN"><i class="exchange icon"></i>Setujui, kunci, hapus isi lama tujuan, lalu salin ulang</button></div><div class="ui warning message"><b>Ganti tujuan</b> hanya dapat dilakukan bila sub kegiatan pada dokumen tujuan belum dikunci.</div></div><div class="actions"><button class="ui deny button">Batal</button></div></div>`,
 		);
 		if(official) $('.budget-secondary-export [data-budget-action="tapd"]').before('<button class="ui basic button" data-budget-action="same-price-excel"><i class="clone outline icon"></i>Rekap Harga Sama (Excel)</button>');
 		if (official && this.canManagePriorities) {
@@ -84,6 +87,7 @@ class AnggaranDocumentModule extends BaseCrudModule {
 		this.loadDocument(`/anggaran/groups?tbl=${encodeURIComponent(this.table)}${workspace}`, (rows,meta) => this.renderGroups(rows,meta));
 	}
 	renderGroups(rows, meta = {}) {
+		this.renderAssignedAdd(meta.assigned_input_codes, rows);
 		const total = rows.reduce((n, r) => n + Number(r.total || 0), 0),
 			locked = rows.filter((r) => Number(r.kunci)).length,
 			approved = rows.filter((r) => Number(r.setujui)).length;
@@ -124,6 +128,19 @@ class AnggaranDocumentModule extends BaseCrudModule {
 		$("#budgetGroupList").html(
 			`<div class="ui segment table-wrapper"><table class="ui very basic striped table budget-tree-table"><thead><tr><th>Aksi</th><th>Uraian</th><th>Rincian</th><th>Status Sub Kegiatan</th><th>Status Rincian</th><th class="right aligned budget-pagu-column">Pagu</th><th>Realisasi</th></tr></thead><tbody>${body}</tbody></table></div>`,
 		);
+	}
+	renderAssignedAdd(codes, rows) {
+		if (!this.assignedBudget || !this.canWrite || !Array.isArray(codes)) return;
+		const groups = new Map(rows.map(row => [row.kd_sub_keg, row]));
+		const items = codes.filter(code => {
+			const row = groups.get(code);
+			return !Number(row?.kunci) && !Number(row?.setujui);
+		}).map(code => `<button type="button" class="item" data-ui="open-form" data-action="add"
+			data-tbl="${this.table}" data-budget-code="${this.escape(code)}">${this.escape([code, groups.get(code)?.nama_sub_kegiatan].filter(Boolean).join(' · '))}</button>`);
+		const holder = $("#assignedBudgetAdd").empty();
+		if (!items.length) return;
+		holder.html(`<div class="ui floating primary dropdown button"><i class="plus icon"></i>Tambah Data<i class="dropdown icon"></i>
+			<div class="menu">${items.join("")}</div></div>`).find(".dropdown").dropdown({action:"hide"});
 	}
 	initWorkspace() {
 		this.root.classList.add("budget-workspace-page");
@@ -271,7 +288,7 @@ class AnggaranDocumentModule extends BaseCrudModule {
 				<td class="budget-action-cell"><button type="button" class="ui mini violet basic icon button budget-row-trigger" popovertarget="${menuId}" aria-label="Menu subkegiatan ${code}" title="Menu subkegiatan"><i class="ellipsis horizontal icon"></i></button>
 					<div id="${menuId}" class="budget-action-popover" popover>
 						<button class="item" data-budget-action="view-sub" data-code="${code}">Lihat Sub Kegiatan</button>
-						${this.canWrite && !Number(row.kunci) && !Number(row.setujui) ? `<button class="item" data-budget-action="edit-sub" data-code="${code}">Ubah Sub Kegiatan</button>` : ""}
+						${this.canWrite && row.can_input !== false && !Number(row.kunci) && !Number(row.setujui) ? `<button class="item" data-budget-action="edit-sub" data-code="${code}">Ubah Sub Kegiatan</button>` : ""}
 						<button class="item" data-budget-action="details" data-code="${code}">Lihat Rincian Belanja</button>
 						<button class="item" data-budget-action="packages" data-code="${code}">${doc} Paket / Kelompok</button>
 						${Number(row.jumlah_uraian) ? `<button class="item" data-budget-action="sub-pdf" data-code="${code}">${doc} Rincian Belanja (PDF)</button>` : ""}
@@ -528,19 +545,21 @@ class AnggaranDocumentModule extends BaseCrudModule {
 		});
 	}
 	loadDetails(code) {
-		this.loadDocument(`/anggaran/details?tbl=${encodeURIComponent(this.table)}&kd_sub_keg=${encodeURIComponent(code)}`, rows => {
-			this.renderDetails(code, rows);
+		this.loadDocument(`/anggaran/details?tbl=${encodeURIComponent(this.table)}&kd_sub_keg=${encodeURIComponent(code)}`, (rows, access) => {
+			this.renderDetails(code, rows, access);
 			if (["dpa", "dppa"].includes(this.table))
 				$("#budgetGroupList>.ui.segment:first").append(
 					`<a class="ui right floated teal button" data-spa="server" href="${window.appUrl ? window.appUrl("/anggaran/rencana-rekening") : "/anggaran/rencana-rekening"}?tbl=${this.table}&kd_sub_keg=${encodeURIComponent(code)}"><i class="calendar alternate icon"></i>Rencana per Rekening</a>`,
 				);
 		});
 	}
-	renderDetails(code, rows) {
-		if (["rkpd", "rkpd_p"].includes(this.table)) return this.renderRkpdDetails(code, rows);
+	renderDetails(code, rows, access = {}) {
+		if (["rkpd", "rkpd_p"].includes(this.table)) return this.renderRkpdDetails(code, rows, access);
 		const changed = rows.some((r) => r.jumlah_awal !== undefined && r.jumlah_awal !== null),
 			canPlan = ["dpa", "dppa"].includes(this.table),
-			groupLocked = rows.some((r) => Number(r.kunci) || Number(r.setujui));
+			groupLocked = rows.some((r) => Number(r.kunci) || Number(r.setujui)),
+			canInput = access.can_input && !groupLocked,
+			canDelete = access.can_delete && !groupLocked;
 		let lastGroup = "", lastDetailGroup = "",
 			cells = "";
 		rows.forEach((r) => {
@@ -555,19 +574,37 @@ class AnggaranDocumentModule extends BaseCrudModule {
 				lastDetailGroup = r.uraian;
 			}
 			const inherited = Number(r.source_id) > 0;
-			cells += `<tr data-id="${r.id}"><td>${this.escape(r.kd_akun || "-")}</td><td><b>${this.escape(r.komponen_asli || r.komponen || r.uraian)}</b>${r.spesifikasi ? `<div class="ui tiny grey text">${this.escape(r.spesifikasi)}</div>` : ""}</td>${changed ? `<td class="right aligned">${this.escape(r.volume_awal || 0)}</td><td class="right aligned">${this.money(r.harga_satuan_awal || 0)}</td><td class="right aligned budget-pagu-column">${this.money(r.jumlah_awal || 0)}</td>` : ""}<td class="right aligned">${this.escape(r.koefisien_keterangan || r.volume || 0)}</td><td class="right aligned">${this.money(r.harga_satuan || 0)}</td><td class="right aligned budget-pagu-column"><b>${this.money(r.jumlah || 0)}</b></td><td>${this.canWrite && !groupLocked ? `<div class="ui mini basic icon buttons">${canPlan ? `<button class="ui teal button" title="Rencana bulanan" data-budget-action="monthly" data-id="${r.id}"><i class="calendar alternate icon"></i></button>` : ""}<button class="ui button" title="Edit rincian" data-ui="open-form" data-action="edit" data-tbl="${this.table}" data-id="${r.id}"><i class="blue edit icon"></i></button><button class="ui ${inherited ? "orange" : "red"} button" title="${inherited ? "Nolkan volume" : "Hapus rincian"}" data-budget-action="delete" data-id="${r.id}"><i class="${inherited ? "ban" : "trash"} icon"></i></button></div>` : '<span class="ui grey label">Dikunci</span>'}</td></tr>`;
+			cells += `<tr data-id="${r.id}"><td>${this.escape(r.kd_akun || "-")}</td><td><b>${this.escape(r.komponen_asli || r.komponen || r.uraian)}</b>${r.spesifikasi ? `<div class="ui tiny grey text">${this.escape(r.spesifikasi)}</div>` : ""}</td>${changed ? `<td class="right aligned">${this.escape(r.volume_awal || 0)}</td><td class="right aligned">${this.money(r.harga_satuan_awal || 0)}</td><td class="right aligned budget-pagu-column">${this.money(r.jumlah_awal || 0)}</td>` : ""}<td class="right aligned">${this.escape(r.koefisien_keterangan || r.volume || 0)}</td><td class="right aligned">${this.money(r.harga_satuan || 0)}</td><td class="right aligned budget-pagu-column"><b>${this.money(r.jumlah || 0)}</b></td><td>${canInput || canDelete ? `<div class="ui mini basic icon buttons">${canInput && canPlan ? `<button class="ui teal button" title="Rencana bulanan" data-budget-action="monthly" data-id="${r.id}"><i class="calendar alternate icon"></i></button>` : ""}${canInput ? `<button class="ui button" title="Edit rincian" data-ui="open-form" data-action="edit" data-tbl="${this.table}" data-id="${r.id}"><i class="blue edit icon"></i></button>` : ""}${canDelete ? `<button class="ui ${inherited ? "orange" : "red"} button" title="${inherited ? "Nolkan volume" : "Hapus rincian"}" data-budget-action="delete" data-id="${r.id}"><i class="${inherited ? "ban" : "trash"} icon"></i></button>` : ""}</div>` : `<span class="ui grey label">${groupLocked ? "Dikunci" : "Lihat saja"}</span>`}</td></tr>`;
 		});
 		const before = changed ? '<th colspan="3" class="center aligned">Sebelum Perubahan</th>' : "",
 			cols = changed
 				? '<colgroup><col style="width:11%"><col style="width:24%"><col style="width:7%"><col style="width:9%"><col style="width:13%"><col style="width:7%"><col style="width:9%"><col style="width:15%"><col style="width:5%"></colgroup>'
 				: '<colgroup><col style="width:15%"><col style="width:34%"><col style="width:12%"><col style="width:15%"><col style="width:19%"><col style="width:5%"></colgroup>';
 		$("#budgetGroupList").html(
-			`<div class="ui segment"><button class="ui basic button" data-budget-action="back"><i class="arrow left icon"></i> Daftar Sub Kegiatan</button><span class="ui blue label">${this.escape(code)}</span>${this.canWrite && !groupLocked ? `<button class="ui right floated primary button" data-ui="open-form" data-action="add" data-tbl="${this.table}" data-budget-code="${this.escape(code)}"><i class="plus icon"></i> Tambah Rincian Belanja</button>` : ""}</div><div class="ui segment table-wrapper"><table class="ui celled striped fixed table budget-detail-table">${cols}<thead>${changed ? `<tr><th colspan="2"></th>${before}<th colspan="3" class="center aligned">Sesudah Perubahan</th><th></th></tr>` : ""}<tr><th>Kode Akun</th><th>Uraian/Komponen</th>${changed ? "<th>Volume</th><th>Harga</th><th class=\"budget-pagu-column\">Jumlah</th>" : ""}<th>Volume/Target</th><th>Harga Satuan</th><th class="budget-pagu-column">Jumlah/Pagu</th><th>Aksi</th></tr></thead><tbody>${cells || `<tr><td colspan="${changed ? 9 : 6}" class="center aligned">Belum ada rincian</td></tr>`}</tbody></table></div>`,
+			`<div class="ui segment"><button class="ui basic button" data-budget-action="back"><i class="arrow left icon"></i> Daftar Sub Kegiatan</button><span class="ui blue label">${this.escape(code)}</span>${canInput ? `<button class="ui right floated primary button" data-ui="open-form" data-action="add" data-tbl="${this.table}" data-budget-code="${this.escape(code)}"><i class="plus icon"></i> Tambah Rincian Belanja</button>` : ""}</div><div class="ui segment table-wrapper"><table class="ui celled striped fixed table budget-detail-table">${cols}<thead>${changed ? `<tr><th colspan="2"></th>${before}<th colspan="3" class="center aligned">Sesudah Perubahan</th><th></th></tr>` : ""}<tr><th>Kode Akun</th><th>Uraian/Komponen</th>${changed ? "<th>Volume</th><th>Harga</th><th class=\"budget-pagu-column\">Jumlah</th>" : ""}<th>Volume/Target</th><th>Harga Satuan</th><th class="budget-pagu-column">Jumlah/Pagu</th><th>Aksi</th></tr></thead><tbody>${cells || `<tr><td colspan="${changed ? 9 : 6}" class="center aligned">Belum ada rincian</td></tr>`}</tbody></table></div>`,
 		);
 	}
-	renderRkpdDetails(code, rows) {
-		const r=rows[0]||{}, changed=this.table==="rkpd_p", next=changed?"renja_perubahan":"renja";
-		$("#budgetGroupList").html(`<div class="ui segment"><button class="ui basic button" data-budget-action="back"><i class="arrow left icon"></i>Daftar Sub Kegiatan</button><span class="ui blue label">${this.escape(code)}</span><a class="ui right floated teal button" data-spa="server" href="${window.appUrl('/'+next)}?kd_sub_keg=${encodeURIComponent(code)}"><i class="arrow right icon"></i>Lihat ${changed?'Renja Perubahan':'Renja'} Turunan</a></div><div class="ui two stackable cards rkpd-detail-cards"><div class="ui fluid card"><div class="content"><div class="header">Indikator dan Target</div><div class="description"><h3>${this.escape(r.uraian||'-')}</h3><span class="ui large teal label">Target ${this.escape(r.volume||0)}</span></div></div></div><div class="ui fluid card"><div class="content"><div class="header">Pagu Usulan</div><div class="description"><h2>${this.money(r.jumlah||0)}</h2><p>${this.escape(r.keterangan||'Belum ada keterangan')}</p></div></div></div><div class="ui fluid card"><div class="content"><div class="header">Lokasi</div><div class="description">${this.escape(r.lokasi||'-')}</div></div></div><div class="ui fluid card"><div class="content"><div class="header">Kelompok Sasaran</div><div class="description">${this.escape(r.kelompok_sasaran||'-')}</div></div></div></div>${this.canWrite?`<button class="ui primary button" data-ui="open-form" data-action="edit" data-tbl="${this.table}" data-id="${r.id}"><i class="edit icon"></i>Ubah Rincian RKPD</button>`:''}`);
+	renderRkpdDetails(code, rows, access) {
+		const changed = this.table === "rkpd_p", next = changed ? "renja_perubahan" : "renja";
+		const locked = rows.some(row => Number(row.kunci) || Number(row.setujui));
+		const canInput = access.can_input && !locked, canDelete = access.can_delete && !locked;
+		const cards = rows.map(row => `<div class="ui fluid card"><div class="content">
+			<div class="header">${this.escape(row.uraian || "Indikator")}</div>
+			<div class="description">Target ${this.escape(row.volume ?? "—")} · Pagu ${this.money(row.jumlah)}
+			<div>${this.escape(row.lokasi || "—")} · ${this.escape(row.kelompok_sasaran || "—")}</div>
+			<div>${this.escape(row.keterangan || "")}</div></div></div>
+			${canInput || canDelete ? `<div class="extra content">
+				${canInput ? `<button class="ui basic button" data-ui="open-form" data-action="edit" data-tbl="${this.table}" data-id="${row.id}">Ubah Rincian RKPD</button>` : ""}
+				${canDelete ? `<button class="ui basic red button" data-budget-action="delete" data-id="${row.id}">Hapus Rincian</button>` : ""}
+			</div>` : ""}</div>`).join("");
+		$("#budgetGroupList").html(`<div class="ui segment">
+			<button class="ui basic button" data-budget-action="back"><i class="arrow left icon"></i>Daftar Sub Kegiatan</button>
+			<span class="ui blue label">${this.escape(code)}</span>
+			${canInput ? `<button class="ui primary button" data-ui="open-form" data-action="add" data-tbl="${this.table}"
+				data-budget-code="${this.escape(code)}">Tambah Rincian RKPD</button>` : ""}
+			<a class="ui right floated teal button" data-spa="server" href="${window.appUrl('/'+next)}?kd_sub_keg=${encodeURIComponent(code)}">
+				<i class="arrow right icon"></i>Lihat ${changed ? "Renja Perubahan" : "Renja"} Turunan</a>
+		</div><div class="ui two stackable cards">${cards}</div>`);
 	}
 	bindPhase3Actions() {
 		this.bindExport();

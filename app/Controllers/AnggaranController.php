@@ -24,6 +24,8 @@ class AnggaranController extends Controller
         if (!Auth::check()) { header('Location: ' . app_url('/')); exit; }
         $this->view('anggaran/document', [
             'table'=>$table, 'title'=>$title,
+            'canWriteBudget'=>BudgetDetailAccess::allowsRole(Auth::scopedUser(), 'edit'),
+            'assignedBudget'=>UserSubActivityAssignments::isScoped(Auth::scopedUser()),
             'managePriorities'=>in_array(Auth::user()['type_user'] ?? '',BudgetPriorityService::MANAGERS,true),
         ]);
     }
@@ -120,6 +122,8 @@ class AnggaranController extends Controller
                 default => $service->details($document,(string)($_GET['kd_sub_keg'] ?? '')),
             };
             $meta = $workspace ? ['pagu_maksimal'=>$service->workspacePaguLimit($document)] : [];
+            if ($action === 'groups') $meta['assigned_input_codes'] = $service->assignedInputCodes();
+            if ($action === 'details') $meta = $service->capabilities((string)($_GET['kd_sub_keg'] ?? ''));
             echo JsonResponse::success('Data dokumen berhasil dimuat',$meta,$data);
         } catch (Throwable $e) {
             echo JsonResponse::error($e->getMessage(),400);
@@ -141,7 +145,7 @@ class AnggaranController extends Controller
     public function exportRecapPdf():void{try{if(!Auth::check())throw new RuntimeException('Sesi login tidak valid');$logical=(string)($_GET['tbl']??'');$pdf=(new AnggaranDocumentService($_SESSION['user']??[]))->exportRecapPdf($logical);header('Content-Type: application/pdf');header('Content-Disposition: attachment; filename="'.$logical.'-rekapitulasi-belanja.pdf"');echo$pdf;}catch(Throwable $e){http_response_code(400);echo$e->getMessage();}exit;}
     public function exportSamePriceExcel():void{try{if(!Auth::check())throw new RuntimeException('Sesi login tidak valid');$logical=(string)($_GET['tbl']??'');$file=(new AnggaranDocumentService($_SESSION['user']??[]))->exportSamePriceExcel($logical);header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');header('Content-Disposition: attachment; filename="'.$logical.'-rekap-harga-satuan-sama.xlsx"');readfile($file);unlink($file);}catch(Throwable $e){http_response_code(400);echo$e->getMessage();}exit;}
     public function monthlyPlan():void{header('Content-Type: application/json;charset=UTF-8');try{if(!Auth::check())throw new RuntimeException('Sesi login tidak valid');$s=new AnggaranDocumentService($_SESSION['user']??[]);$data=$s->monthlyPlan((string)($_REQUEST['tbl']??''),(int)($_REQUEST['id']??0));if($_SERVER['REQUEST_METHOD']==='POST'){$raw=$_POST['months']??[];if(is_string($raw))$raw=json_decode($raw,true)?:[];$data=$s->saveMonthlyPlan((string)$_POST['tbl'],(int)$_POST['id'],$raw);}echo JsonResponse::success('Rencana realisasi bulanan tersimpan',[],$data);}catch(Throwable $e){echo JsonResponse::error($e->getMessage(),400);}}
-    public function monthlyAccounts():void{header('Content-Type: application/json;charset=UTF-8');try{if(!Auth::check())throw new RuntimeException('Sesi login tidak valid');$service=new AnggaranDocumentService($_SESSION['user']??[]);$table=(string)($_REQUEST['tbl']??'');$sub=(string)($_REQUEST['kd_sub_keg']??'');if($_SERVER['REQUEST_METHOD']==='POST'){$months=$_POST['months']??[];if(is_string($months))$months=json_decode($months,true)?:[];$rows=$service->saveAccountMonthly($table,$sub,(string)($_POST['kd_akun']??''),$months,(string)($_POST['jenis']??'belanja'));}else$rows=$service->accountMonthlyRows($table,$sub);echo JsonResponse::success('Rencana rekening bulanan berhasil dimuat',[],$rows);}catch(Throwable $e){echo JsonResponse::error($e->getMessage(),400);}}
+    public function monthlyAccounts():void{header('Content-Type: application/json;charset=UTF-8');try{if(!Auth::check())throw new RuntimeException('Sesi login tidak valid');$service=new AnggaranDocumentService($_SESSION['user']??[]);$table=(string)($_REQUEST['tbl']??'');$sub=(string)($_REQUEST['kd_sub_keg']??'');if($_SERVER['REQUEST_METHOD']==='POST'){$months=$_POST['months']??[];if(is_string($months))$months=json_decode($months,true)?:[];$rows=$service->saveAccountMonthly($table,$sub,(string)($_POST['kd_akun']??''),$months,(string)($_POST['jenis']??'belanja'));}else$rows=$service->accountMonthlyRows($table,$sub);echo JsonResponse::success('Rencana rekening bulanan berhasil dimuat',$service->capabilities($sub, $table),$rows);}catch(Throwable $e){echo JsonResponse::error($e->getMessage(),400);}}
     public function tapdList():void{header('Content-Type: application/json;charset=UTF-8');try{if(!Auth::check())throw new RuntimeException('Sesi login tidak valid');$rows=(new AnggaranDocumentService($_SESSION['user']??[]))->activeTapd($_GET['tanggal']??null);echo JsonResponse::success('Daftar TAPD aktif',[],$rows);}catch(Throwable $e){echo JsonResponse::error($e->getMessage(),400);}}
     public function tapdSave():void
     {

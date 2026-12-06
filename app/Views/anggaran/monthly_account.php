@@ -62,67 +62,72 @@
   }
 </style>
 <script>
-  $(function() {
-    const root = $('.monthly-account-page'),
-      tbl = root.data('table'),
-      sub = root.data('sub'),
-      months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober',
-        'November', 'Desember'
-      ],
-      money = v => new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        maximumFractionDigits: 0
-      }).format(Number(v || 0)),
-      esc = v => $('<div>').text(v ?? '').html();
-    let records = [];
-    const load = () => window.Ajax.request({
-      url: `/anggaran/rencana-rekening/data?tbl=${encodeURIComponent(tbl)}&kd_sub_keg=${encodeURIComponent(sub)}`,
-      method: 'GET',
-      success: r => {
-        records = r.data || [];
-        $('#monthlyAccountRows').html(records.map((x, i) =>
-          `<tr><td><b>${esc(x.kd_akun)}</b></td><td>${esc(x.uraian)}</td><td class="right aligned">${money(x.pagu)}</td><td class="right aligned"><b>${money(x.total_rencana)}</b></td><td class="right aligned ${Number(x.sisa)<0?'negative':''}">${money(x.sisa)}</td><td><button class="ui mini teal button editMonthlyAccount" data-index="${i}"><i class="calendar icon"></i>Atur Bulanan</button></td></tr>`
-        ).join('') || '<tr><td colspan="6">Belum ada rekening belanja level akhir.</td></tr>')
-      }
-    });
-    $(document).on('click', '.editMonthlyAccount', function() {
-      const i = Number($(this).data('index')),
-        x = records[i],
-        row = $(this).closest('tr');
-      $('.monthly-editor').remove();
-      row.after(
-        `<tr class="monthly-editor"><td colspan="6"><form class="ui form account-month-form" data-account="${esc(x.kd_akun)}"><div class="monthly-grid">${months.map((m,n)=>`<div class="field"><label>${m}</label><input type="number" min="0" step="0.01" name="m${n+1}" required value="${Number(x.months?.[n+1]||0)}"></div>`).join('')}</div><div class="ui divider"></div><span class="ui label">Pagu ${money(x.pagu)}</span><span class="ui teal label monthlyCalculated">Total ${money(x.total_rencana)}</span><button class="ui right floated primary button" type="submit"><i class="save icon"></i>Simpan Rekening</button><button class="ui right floated basic button closeMonthlyEditor" type="button">Tutup</button></form></td></tr>`
-      )
-    });
-    $(document).on('input', '.account-month-form input', function() {
-      let total = 0;
-      $(this).closest('form').find('input').each(function() {
-        total += Number(this.value || 0)
-      });
-      $(this).closest('form').find('.monthlyCalculated').text('Total ' + money(total))
-    });
-    $(document).on('click', '.closeMonthlyEditor', () => $('.monthly-editor').remove());
-    $(document).on('submit', '.account-month-form', function(e) {
-      e.preventDefault();
-      const values = {};
-      for (let i = 1; i <= 12; i++) values[i] = Number($(this).find(`[name=m${i}]`).val() || 0);
-      window.Ajax.request({
-        url: '/anggaran/rencana-rekening/data',
-        method: 'POST',
-        data: {
-          tbl,
-          kd_sub_keg: sub,
-          kd_akun: $(this).data('account'),
-          jenis: 'belanja',
-          months: JSON.stringify(values)
+  (function() {
+    function initMonthlyAccount() {
+      const root = $('.monthly-account-page'),
+        tbl = root.data('table'),
+        sub = root.data('sub'),
+        months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober',
+          'November', 'Desember'
+        ],
+        money = v => new Intl.NumberFormat('id-ID', {
+          style: 'currency',
+          currency: 'IDR',
+          maximumFractionDigits: 0
+        }).format(Number(v || 0)),
+        esc = v => $('<div>').text(v ?? '').html();
+      let records = [];
+      const load = () => window.Ajax.request({
+        url: `/anggaran/rencana-rekening/data?tbl=${encodeURIComponent(tbl)}&kd_sub_keg=${encodeURIComponent(sub)}`,
+        method: 'GET',
+        success: r => {
+          records = r.data || [];
+          $('#monthlyAccountRows').html(records.map((x, i) =>
+            `<tr><td><b>${esc(x.kd_akun)}</b></td><td>${esc(x.uraian)}</td><td class="right aligned">${money(x.pagu)}</td><td class="right aligned"><b>${money(x.total_rencana)}</b></td><td class="right aligned ${Number(x.sisa)<0?'negative':''}">${money(x.sisa)}</td><td>${r.meta?.can_input ? `<button class="ui mini teal button editMonthlyAccount" data-index="${i}"><i class="calendar icon"></i>Atur Bulanan</button>` : 'Lihat saja'}</td></tr>`
+          ).join('') || '<tr><td colspan="6">Belum ada rekening belanja level akhir.</td></tr>');
         },
-        success: () => {
-          Toast.success('Rencana rekening bulanan tersimpan');
-          load()
-        }
-      })
-    });
-    load();
-  });
+        error: e => $('#monthlyAccountRows').html(`<tr><td colspan="6">${esc(e.message)}</td></tr>`)
+      });
+      root.on('click', '.editMonthlyAccount', function() {
+        const i = Number($(this).data('index')),
+          x = records[i],
+          row = $(this).closest('tr');
+        $('.monthly-editor').remove();
+        row.after(
+          `<tr class="monthly-editor"><td colspan="6"><form class="ui form account-month-form" data-account="${esc(x.kd_akun)}"><div class="monthly-grid">${months.map((m,n)=>`<div class="field"><label>${m}</label><input type="number" min="0" step="0.01" name="m${n+1}" required value="${Number(x.months?.[n+1]||0)}"></div>`).join('')}</div><div class="ui divider"></div><span class="ui label">Pagu ${money(x.pagu)}</span><span class="ui teal label monthlyCalculated">Total ${money(x.total_rencana)}</span><button class="ui right floated primary button" type="submit"><i class="save icon"></i>Simpan Rekening</button><button class="ui right floated basic button closeMonthlyEditor" type="button">Tutup</button></form></td></tr>`
+        )
+      });
+      root.on('input', '.account-month-form input', function() {
+        let total = 0;
+        $(this).closest('form').find('input').each(function() {
+          total += Number(this.value || 0)
+        });
+        $(this).closest('form').find('.monthlyCalculated').text('Total ' + money(total))
+      });
+      root.on('click', '.closeMonthlyEditor', () => $('.monthly-editor').remove());
+      root.on('submit', '.account-month-form', function(e) {
+        e.preventDefault();
+        const values = {};
+        for (let i = 1; i <= 12; i++) values[i] = Number($(this).find(`[name=m${i}]`).val() || 0);
+        window.Ajax.request({
+          url: '/anggaran/rencana-rekening/data',
+          method: 'POST',
+          data: {
+            tbl,
+            kd_sub_keg: sub,
+            kd_akun: $(this).data('account'),
+            jenis: 'belanja',
+            months: JSON.stringify(values)
+          },
+          success: () => {
+            Toast.success('Rencana rekening bulanan tersimpan');
+            load()
+          }
+        })
+      });
+      load();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initMonthlyAccount, {once:true});
+    else initMonthlyAccount();
+  })();
 </script>

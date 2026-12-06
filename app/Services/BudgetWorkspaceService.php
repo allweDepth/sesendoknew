@@ -1,12 +1,12 @@
 <?php
 
-require_once __DIR__.'/BudgetScheduleService.php';
+require_once __DIR__.'/BudgetDetailAccess.php';
 require_once __DIR__.'/BudgetRenstraService.php';
 require_once __DIR__.'/BudgetPriorityService.php';
 
 final class BudgetWorkspaceService
 {
-    private const EDITORS = ['super_admin','admin_wilayah','admin_opd','kepala_opd','pa_kpa'];
+    private const EDITORS = BudgetDetailAccess::MANAGERS;
 
     private const TABLES = [
         'renja'=>'renja_neo', 'rka'=>'rka_neo', 'dpa'=>'dpa_neo',
@@ -39,10 +39,18 @@ final class BudgetWorkspaceService
         return [implode('.', array_slice(explode('.', $sub), 0, 3)), substr($sub, 0, strrpos($sub, '.')), $sub];
     }
 
-    private function metadataEditBlock(): ?string
+    private function metadataEditBlock(string $sub): ?string
     {
-        if (!in_array($this->user['type_user'] ?? '',self::EDITORS,true)) {
+        if (!in_array($this->user['type_user'] ?? '',[...self::EDITORS, ...BudgetDetailAccess::SCOPED_EDITORS],true)) {
             return 'Role ini hanya dapat melihat metadata anggaran.';
+        }
+        try {
+            BudgetDetailAccess::assertAssignment($this->db,$this->user,$sub,'edit');
+            if (UserSubActivityAssignments::isScoped($this->user)) {
+                BudgetScheduleService::assertOpen($this->db,$this->user,$this->document);
+            }
+        } catch (RuntimeException $error) {
+            return $error->getMessage();
         }
         $settings = BudgetScheduleService::settings($this->db,$this->user);
         $schedule = BudgetScheduleService::evaluate($this->document,$settings);
@@ -58,6 +66,7 @@ final class BudgetWorkspaceService
     {
         $scope = $this->scope();
         [$program, $activity] = $this->codes($sub);
+        BudgetDetailAccess::assertAssignment($this->db,$this->user,$sub,'view');
         $condition = 'kd_wilayah=? AND kd_opd=? AND tahun=? AND kd_sub_keg=? AND is_deleted=0';
         $meta = $this->db->query("SELECT * FROM sub_keg_renja_neo WHERE $condition ORDER BY id DESC LIMIT 1", [...$scope,$sub])->fetch() ?: [];
         $target = $this->db->query("SELECT * FROM renja_sub_kegiatan_kinerja_neo WHERE $condition ORDER BY id DESC LIMIT 1", [...$scope,$sub])->fetch() ?: [];
@@ -122,7 +131,7 @@ final class BudgetWorkspaceService
             if ((int)$priority['id'] === $currentPriority) $default[$activity]['prioritas_nasional'] = $priority['uraian'];
         }
         $priorities = array_values(array_filter($priorities,static fn($row) => $row['aktif'] || (int)$row['id'] === $currentPriority));
-        $editBlock = $this->metadataEditBlock();
+        $editBlock = $this->metadataEditBlock($sub);
         $programLocked = $this->db->query(
             "SELECT 1 FROM {$this->table} WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND kd_sub_keg LIKE ?
              AND is_deleted=0 AND (kunci=1 OR setujui=1) LIMIT 1", [...$scope,$program.'.%']
@@ -138,13 +147,16 @@ final class BudgetWorkspaceService
             'edit_message'=>$editBlock ?? 'Data anggaran sudah disetujui atau dikunci.',
             'can_edit_sub'=>$editBlock === null && !$budget['locked'] && !$budget['approved']
                 && ($budget['items'] || (empty($meta['kunci']) && empty($meta['setujui']))),
-            'can_edit_indicators'=>$editBlock === null && !$programLocked,
+            'can_edit_indicators'=>$editBlock === null && !$programLocked && in_array($this->user['type_user'] ?? '',self::EDITORS,true),
         ];
     }
 
     public function save(string $sub, string $mode, array $input): void
     {
-        if (!in_array($this->user['type_user'] ?? '',self::EDITORS,true)) throw new RuntimeException('Role ini hanya dapat melihat metadata anggaran.');
+        BudgetDetailAccess::assertAssignment($this->db,$this->user,$sub,'edit');
+        if ($mode === 'indicators' && !in_array($this->user['type_user'] ?? '',self::EDITORS,true)) {
+            throw new RuntimeException('Indikator program dan kegiatan dikelola pengelola OPD.');
+        }
         $scope = $this->scope();
         [$program, $activity] = $this->codes($sub);
         if (!in_array($mode,['sub','indicators'],true)) throw new InvalidArgumentException('Jenis penyuntingan tidak valid.');

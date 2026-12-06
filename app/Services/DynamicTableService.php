@@ -665,19 +665,24 @@ AUDIT TRAIL (TIDAK DIUBAH)
 
   private function enforceSubActivityAssignment(string $table, array $data, string $action): void
   {
-    $role = $this->user['type_user'] ?? 'viewer';
-    if (!in_array($role, ['ppk', 'pptk', 'staf_opd', 'pejabat_pengadaan', 'pokja_ulp'], true) || empty($data['kd_sub_keg'])) return;
-    $flag = $action === 'delete' ? 'dapat_hapus' : 'dapat_input';
-    $assignment = $this->db->query("SELECT id FROM user_subkegiatan_neo WHERE user_id=? AND kd_wilayah=? AND kd_opd=? AND tahun=? AND kd_sub_keg=? AND `$flag`=1 AND berlaku_mulai<=CURDATE() AND berlaku_sampai>=CURDATE() AND is_deleted=0 LIMIT 1", [(int)($this->user['id'] ?? 0), $this->user['kd_wilayah'] ?? '', $this->user['kd_opd'] ?? '', $this->user['tahun'] ?? date('Y'), $data['kd_sub_keg']])->fetch();
-    if (!$assignment) throw new Exception('Anda tidak memiliki izin ' . $action . ' untuk sub kegiatan ini.');
-  }
-  private function enforceDocumentRowLock(string $table, array $data): void
-  {
-    if (!in_array($table, ['rkpd_neo', 'renja_neo', 'rka_neo', 'dpa_neo', 'rkpd_p_neo', 'renja_p_neo', 'rka_p_neo', 'dppa_neo'], true)) return;
     $code = trim((string)($data['kd_sub_keg'] ?? ''));
-    if ($code === '') return;
-    $locked = $this->db->query("SELECT id FROM `$table` WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND kd_sub_keg=? AND (COALESCE(kunci,0)=1 OR COALESCE(setujui,0)=1) AND is_deleted=0 LIMIT 1", [$this->user['kd_wilayah'] ?? '', $this->user['kd_opd'] ?? '', (int)($this->user['tahun'] ?? date('Y')), $code])->fetch();
-    if ($locked) throw new Exception('Dokumen sub kegiatan telah disetujui dan dikunci. Buka persetujuan terlebih dahulu untuk mengubah rincian.');
+    if (in_array($table, BudgetDetailAccess::TABLES, true)) {
+      BudgetDetailAccess::assertAssignment($this->db, $this->user, $code, $action);
+      return;
+    }
+    if (!UserSubActivityAssignments::isScoped($this->user) || $code === '') return;
+    $flag = $action === 'delete' ? 'dapat_hapus' : 'dapat_input';
+    if (!(new UserSubActivityAssignments($this->db))->permits($this->user, $code, $flag)) {
+      throw new RuntimeException('Anda tidak memiliki izin ' . $action . ' untuk sub kegiatan ini.');
+    }
+  }
+
+  private function enforceDocumentRowLock(string $table, array $data, bool $lock = false): void
+  {
+    $scope = UserSubActivityAssignments::userScope(array_replace($this->user, array_intersect_key(
+      $data, array_flip(['kd_wilayah','kd_opd','tahun'])
+    )));
+    BudgetDetailAccess::assertUnlocked($this->db, $table, $scope, trim((string)($data['kd_sub_keg'] ?? '')), $lock);
   }
 
   private function applyChangeDocumentRules(string $table, array $oldData, array &$data): void
@@ -907,6 +912,10 @@ INSERT (FIXED STABLE VERSION v3.1)
 ========================================================= */
   private function insert(string $table, array $request): string
   {
+    if (in_array($table, BudgetDetailAccess::TABLES, true)) {
+      $request['kunci'] = $request['setujui'] = $request['is_deleted'] = 0;
+    }
+
     //=========================================
     // ANTI DOUBLE SUBMIT
     // =========================================
@@ -1188,6 +1197,10 @@ kd_sub_keg → nama_sub_keg
       BudgetScheduleService::validate($filtered);
     }
     return $this->runTransaction(function () use ($table, $filtered, $request) {
+      if (in_array($table, BudgetDetailAccess::TABLES, true)) {
+        $this->enforceDocumentRowLock($table, $filtered, true);
+        $this->enforceSubActivityAssignment($table, $filtered, 'add');
+      }
 
       // Tata Naskah memakai counter atomik per klasifikasi dan tahun.
       if ($table === 'trx_naskah_dinas' && empty($filtered['nomor'])) {
@@ -1354,6 +1367,10 @@ UPDATE (FIXED STABLE VERSION v3.1)
 ========================================================= */
   private function update(string $table, array $request): string
   {
+    if (in_array($table, BudgetDetailAccess::TABLES, true)) {
+      unset($request['kunci'], $request['setujui'], $request['is_deleted']);
+    }
+
     $columns    = $this->getTableColumns($table);
     $primaryKey = $this->getPrimaryKey($table);
 
@@ -1435,6 +1452,10 @@ IGNORE SYSTEM FIELD
     }
     if (!$this->checkAccess($table, $id)) {
       return JsonResponse::error('Data tidak berada dalam lingkup wilayah, OPD, tahun, atau penugasan pengguna.');
+    }
+    if (in_array($table, BudgetDetailAccess::TABLES, true)) {
+      $this->enforceSubActivityAssignment($table, $oldData, 'edit');
+      $this->enforceDocumentRowLock($table, $oldData);
     }
     if ($table === 'pengaturan_neo') {
       unset($filtered['kd_wilayah']);
@@ -1572,6 +1593,15 @@ IGNORE SYSTEM FIELD
 ===================================================== */
 
     return $this->runTransaction(function () use ($table, $primaryKey, $id, $diff, $oldData, $request) {
+      if (in_array($table, BudgetDetailAccess::TABLES, true)) {
+        $this->enforceDocumentRowLock($table, $oldData, true);
+        $this->enforceSubActivityAssignment($table, $oldData, 'edit');
+        if (isset($diff['kd_sub_keg'])) {
+          $next = array_replace($oldData, $diff);
+          $this->enforceDocumentRowLock($table, $next, true);
+          $this->enforceSubActivityAssignment($table, $next, 'edit');
+        }
+      }
       $before = CrudHistoryService::hasReplayPolicy($table) ? $this->auditRow($table, $id) : null;
       if (CrudHistoryService::hasReplayPolicy($table) && $before !== $oldData) {
         throw new RuntimeException('Data berubah sejak dimuat. Muat ulang sebelum menyimpan.');
@@ -1668,7 +1698,9 @@ DELETE (FULL IDENTIK LOGIC ASLI)
       }
       if (array_key_exists('tgl_update', $oldData)) $zero['tgl_update'] = date('Y-m-d H:i:s');
       if (array_key_exists('username_update', $oldData)) $zero['username_update'] = $this->user['username'] ?? 'system';
-      return $this->runTransaction(function () use ($table, $zero, $primaryKey, $id) {
+      return $this->runTransaction(function () use ($table, $zero, $primaryKey, $id, $oldData) {
+        $this->enforceDocumentRowLock($table, $oldData, true);
+        $this->enforceSubActivityAssignment($table, $oldData, 'delete');
         $this->db->update($table, $zero, "WHERE `$primaryKey`=?", [$id]);
         $this->logActivity($table, $id, 'update');
         return JsonResponse::success('Baris asal dokumen sebelumnya dipertahankan dengan volume nol.');
@@ -1702,6 +1734,10 @@ DELETE (FULL IDENTIK LOGIC ASLI)
     }
 
     return $this->runTransaction(function () use ($table, $primaryKey, $id, $oldData, $profile) {
+      if (in_array($table, BudgetDetailAccess::TABLES, true)) {
+        $this->enforceDocumentRowLock($table, $oldData, true);
+        $this->enforceSubActivityAssignment($table, $oldData, 'delete');
+      }
       $before = CrudHistoryService::hasReplayPolicy($table) ? $this->auditRow($table, $id) : null;
       if (CrudHistoryService::hasReplayPolicy($table) && $before !== $oldData) {
         throw new RuntimeException('Data berubah sejak dimuat. Muat ulang sebelum menghapus.');
@@ -2415,7 +2451,7 @@ HANYA PERIODE AKTIF DI-CACHE
       }
     }
 
-    if (in_array($role, ['admin_opd', 'kepala_opd', 'pa_kpa', 'ppk', 'pptk', 'ppk_skpd', 'bendahara', 'pejabat_pengadaan', 'pokja_ulp', 'staf_opd', 'viewer', 'user'], true)) {
+    if (in_array($role, ['admin_opd', 'kepala_opd', 'pa_kpa', 'ppk', 'pptk', 'ppk_skpd', 'bendahara', 'pejabat_pengadaan', 'pokja_ulp', 'staf_opd', 'editor', 'viewer', 'user'], true)) {
 
       if (in_array('kd_opd', $columns)) {
         $whereParts[] = "`kd_opd` = ?";
@@ -2444,8 +2480,8 @@ HANYA PERIODE AKTIF DI-CACHE
         }
       }
 
-      if (in_array($role, ['ppk', 'pptk', 'staf_opd', 'viewer', 'user', 'pejabat_pengadaan', 'pokja_ulp'], true) && in_array('kd_sub_keg', $columns, true)) {
-        $assignments = $this->db->query('SELECT kd_sub_keg FROM user_subkegiatan_neo WHERE user_id=? AND kd_wilayah=? AND kd_opd=? AND tahun=? AND dapat_lihat=1 AND berlaku_mulai<=CURDATE() AND berlaku_sampai>=CURDATE() AND is_deleted=0', [(int)($this->user['id'] ?? 0), $this->user['kd_wilayah'] ?? '', $this->user['kd_opd'] ?? '', $this->user['tahun'] ?? date('Y')])->fetchAll(PDO::FETCH_COLUMN);
+      if (UserSubActivityAssignments::isScoped($this->user) && in_array('kd_sub_keg', $columns, true)) {
+        $assignments = (new UserSubActivityAssignments($this->db))->activeCodes($this->user);
         if (!$assignments) {
           $whereParts[] = '1=0';
         } else {
@@ -3934,7 +3970,7 @@ LIMIT 1",
         $params[] = $this->user['tahun'];
       }
 
-      if (in_array($role, ['admin_opd', 'kepala_opd', 'pa_kpa', 'ppk', 'pptk', 'ppk_skpd', 'bendahara', 'pejabat_pengadaan', 'pokja_ulp', 'staf_opd', 'viewer', 'user'], true)) {
+      if (in_array($role, ['admin_opd', 'kepala_opd', 'pa_kpa', 'ppk', 'pptk', 'ppk_skpd', 'bendahara', 'pejabat_pengadaan', 'pokja_ulp', 'staf_opd', 'editor', 'viewer', 'user'], true)) {
 
         foreach (['kd_opd', 'kd_wilayah', 'tahun'] as $field) {
 
@@ -3950,8 +3986,8 @@ LIMIT 1",
           }
         }
 
-        if (in_array($role, ['ppk', 'pptk', 'staf_opd', 'viewer', 'user', 'pejabat_pengadaan', 'pokja_ulp'], true) && in_array('kd_sub_keg', $columns, true)) {
-          $assignments = $this->db->query('SELECT kd_sub_keg FROM user_subkegiatan_neo WHERE user_id=? AND kd_wilayah=? AND kd_opd=? AND tahun=? AND dapat_lihat=1 AND berlaku_mulai<=CURDATE() AND berlaku_sampai>=CURDATE() AND is_deleted=0', [(int)($this->user['id'] ?? 0), $this->user['kd_wilayah'] ?? '', $this->user['kd_opd'] ?? '', $this->user['tahun'] ?? date('Y')])->fetchAll(PDO::FETCH_COLUMN);
+        if (UserSubActivityAssignments::isScoped($this->user) && in_array('kd_sub_keg', $columns, true)) {
+          $assignments = (new UserSubActivityAssignments($this->db))->activeCodes($this->user);
           if (!$assignments) {
             $where[] = '1=0';
           } else {

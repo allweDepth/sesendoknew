@@ -48,7 +48,7 @@ console.log('PASS: Superseded requests, route changes, malformed data, render fa
     const routerContext = {
         window: {activeBudgetDocument: {request: {abort() {}}}, app: {loadModule: url => initialized.push(url)}},
         fetch: (url, options) => new Promise(resolve => pending.push({url, options, resolve})),
-        AbortController, console,
+        AbortController, console, document: {querySelector: () => null},
         $: () => ({html: html => rendered.push(html)}),
     };
     vm.createContext(routerContext);

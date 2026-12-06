@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/ExcelPresentationService.php';
-require_once __DIR__ . "/BudgetScheduleService.php";
+require_once __DIR__ . "/BudgetDetailAccess.php";
 require_once __DIR__.'/../Core/DB.php';
 require_once __DIR__.'/../Core/Auth.php';
 require_once __DIR__.'/../../vendor/autoload.php';
@@ -10,11 +10,54 @@ use PhpOffice\PhpSpreadsheet\Spreadsheet;use PhpOffice\PhpSpreadsheet\Writer\Xls
 class AnggaranDocumentService
 {
     private DB $db; private array $user; private ?string $currentSubCode=null;
-    private const TABLES=['rkpd'=>'rkpd_neo','renja'=>'renja_neo','rka'=>'rka_neo','dpa'=>'dpa_neo','rkpd_p'=>'rkpd_p_neo','renja_p'=>'renja_p_neo','rka_p'=>'rka_p_neo','dppa'=>'dppa_neo'];
+    private const TABLES = BudgetDetailAccess::TABLES;
     public function __construct(array $user){$this->db=DB::getInstance();$this->user=Auth::scopedUser() ?: $user;}
-    private function assertCanWrite():void{if(in_array($this->user['type_user']??'viewer',['tapd','viewer'],true))throw new RuntimeException('Role ini hanya memiliki akses baca pada dokumen anggaran');}
+    private function assertCanWrite(): void
+    {
+        if (!BudgetDetailAccess::allowsRole($this->user, 'edit')) {
+            throw new RuntimeException('Role ini hanya memiliki akses baca pada dokumen anggaran');
+        }
+    }
+
+    public function assignedInputCodes(): ?array
+    {
+        if (!UserSubActivityAssignments::isScoped($this->user)) return null;
+        return BudgetDetailAccess::allowsRole($this->user, 'edit')
+            ? (new UserSubActivityAssignments($this->db))->activeCodes($this->user, 'dapat_input')
+            : [];
+    }
+
+    public function capabilities(string $code, ?string $logical = null): array
+    {
+        $grants = new UserSubActivityAssignments($this->db);
+        $canInput = BudgetDetailAccess::allowsRole($this->user, 'edit') && $grants->permits($this->user, $code, 'dapat_input');
+        if ($logical !== null && $canInput) {
+            try {
+                $this->assertMonthlyWrite($logical, $code);
+            } catch (RuntimeException) {
+                $canInput = false;
+            }
+        }
+        return [
+            'can_input' => $canInput,
+            'can_delete' => BudgetDetailAccess::allowsRole($this->user, 'delete') && $grants->permits($this->user, $code, 'dapat_hapus'),
+        ];
+    }
+
+    private function assertMonthlyWrite(string $logical, string $code, bool $lock = false): void
+    {
+        BudgetDetailAccess::assertAssignment($this->db, $this->user, $code, 'edit');
+        BudgetDetailAccess::assertUnlocked($this->db, $this->table($logical), UserSubActivityAssignments::userScope($this->user), $code, $lock);
+    }
     private function table(string $logical):string{if(!isset(self::TABLES[$logical]))throw new InvalidArgumentException('Dokumen anggaran tidak valid');return self::TABLES[$logical];}
     private function scope(string $alias='a', bool $softDelete=true):array{$w=$this->user['kd_wilayah']??'';$o=$this->user['kd_opd']??'';$y=(int)($this->user['tahun']??0);if(!$w||!$y)throw new RuntimeException('Scope pengguna tidak lengkap');$sql="$alias.kd_wilayah=? AND $alias.tahun=?";if($softDelete)$sql.=" AND $alias.is_deleted=0";$p=[$w,$y];if($o&&$o!=='0'){$sql.=" AND $alias.kd_opd=?";$p[]=$o;}return[$sql,$p];}
+    private function assignedScope(string $alias = 'a'): array
+    {
+        [$scope, $params] = $this->scope($alias);
+        [$assignment, $args] = UserSubActivityAssignments::condition($this->user, $alias);
+        return [$scope.$assignment, [...$params, ...$args]];
+    }
+
     public function groups(string $logical):array
     {
         return $this->groupRows($logical, false);
@@ -38,7 +81,7 @@ class AnggaranDocumentService
     private function groupRows(string $logical, bool $workspace): array
     {
         $table = $this->table($logical);
-        [$scope, $params] = $this->scope();
+        [$scope, $params] = $this->assignedScope();
         $amount = str_starts_with($logical, 'rkpd') ? 'a.pagu' : 'a.jumlah';
         $description = str_starts_with($logical, 'rkpd') ? 'a.indikator' : 'a.uraian';
         // Aggregate the scoped document before looking up nomenclature. Joining
@@ -49,7 +92,7 @@ class AnggaranDocumentService
             MAX(a.setujui) setujui, MAX(a.kunci) kunci
             FROM `$table` a WHERE $scope GROUP BY a.kd_sub_keg ORDER BY a.kd_sub_keg", $params)->fetchAll();
         if ($workspace && in_array($logical, ['renja','rka','renja_p','rka_p'], true)) {
-            [$scope,$params] = $this->scope('p');
+            [$scope,$params] = $this->assignedScope('p');
             $change = $this->isChange($logical);
             $pagu = $change ? 'jumlah_pagu_p' : 'jumlah_pagu';
             $planned = $this->db->query(
@@ -67,6 +110,15 @@ class AnggaranDocumentService
             $rows = array_values($rows);
         }
         if (!$rows) return [];
+        if ($workspace || UserSubActivityAssignments::isScoped($this->user)) {
+            $scoped = UserSubActivityAssignments::isScoped($this->user);
+            $inputCodes = $scoped ? array_fill_keys((new UserSubActivityAssignments($this->db))->activeCodes($this->user, 'dapat_input'), true) : [];
+            foreach ($rows as &$row) {
+                $row['can_input'] = BudgetDetailAccess::allowsRole($this->user, 'edit')
+                    && (!$scoped || isset($inputCodes[$row['kd_sub_keg']]));
+            }
+            unset($row);
+        }
 
         $codes = [];
         foreach ($rows as $row) {
@@ -108,7 +160,9 @@ class AnggaranDocumentService
     }
     public function details(string $logical,string $code):array
     {
-        $table=$this->table($logical);[$scope,$params]=$this->scope();$params[]=$code;
+        $table=$this->table($logical);
+        BudgetDetailAccess::assertAssignment($this->db, $this->user, $code, 'view');
+        [$scope,$params]=$this->assignedScope();$params[]=$code;
         if(str_starts_with($logical,'rkpd'))$select='a.id,a.kd_sub_keg,a.indikator AS uraian,a.target AS volume,a.pagu AS jumlah,a.lokasi,a.kelompok_sasaran,a.kunci,a.setujui,a.keterangan'
             .($logical==='rkpd_p' ? ',a.pagu_awal AS jumlah_awal' : '');
         else {$columns=array_column($this->db->query("SHOW COLUMNS FROM `$table`")->fetchAll(),'Field');$awal=in_array('jumlah_awal',$columns,true)?'a.volume_awal,a.harga_satuan_awal,a.jumlah_awal,':'NULL volume_awal,NULL harga_satuan_awal,NULL jumlah_awal,';$changeMeta=in_array('status_perubahan',$columns,true)?'a.source_id,a.status_perubahan,':'NULL source_id,NULL status_perubahan,';$select="a.id,a.kd_sub_keg,a.kd_akun,a.kel_rek,a.jenis_kelompok,a.kelompok,a.komponen,a.spesifikasi,a.uraian,a.volume,a.koefisien_keterangan,a.sat_1,a.sat_5,a.harga_satuan,a.jumlah,$awal $changeMeta a.sumber_dana_id,a.sumber_dana_teks,a.pajak,a.kunci,a.setujui,a.keterangan";}
@@ -194,20 +248,21 @@ class AnggaranDocumentService
 
     public function monthlyPlan(string $logical,int $anggaranId):array
     {
-        if(!in_array($logical,['dpa','dppa'],true))throw new InvalidArgumentException('Rencana bulanan hanya untuk DPA/DPPA');$table=$this->table($logical);[$scope,$p]=$this->scope('a');$p[]=$anggaranId;
-        $item=$this->db->query("SELECT a.id,a.kd_sub_keg,a.kd_akun,a.jumlah FROM `$table` a WHERE $scope AND a.id=?",$p)->fetch();if(!$item)throw new RuntimeException('Rincian anggaran tidak ditemukan');
+        if(!in_array($logical,['dpa','dppa'],true))throw new InvalidArgumentException('Rencana bulanan hanya untuk DPA/DPPA');$table=$this->table($logical);[$scope,$p]=$this->assignedScope('a');$p[]=$anggaranId;
+        $item=$this->db->query("SELECT a.id,a.kd_sub_keg,a.kd_akun,a.jumlah,a.kunci,a.setujui FROM `$table` a WHERE $scope AND a.id=?",$p)->fetch();if(!$item)throw new RuntimeException('Rincian anggaran tidak ditemukan');
         $rows=$this->db->query('SELECT bulan,nilai FROM rencana_realisasi_anggaran_neo WHERE dokumen=? AND anggaran_id=? AND is_deleted=0 ORDER BY bulan',[$logical,$anggaranId])->fetchAll();$months=array_fill(1,12,0.0);foreach($rows as $r)$months[(int)$r['bulan']]=(float)$r['nilai'];return ['item'=>$item,'months'=>$months,'total'=>array_sum($months)];
     }
     public function saveMonthlyPlan(string $logical,int $anggaranId,array $months):array
     {
         $this->assertCanWrite(); BudgetScheduleService::assertOpen($this->db, $this->user, $logical);
-        $plan=$this->monthlyPlan($logical,$anggaranId);$values=[];for($m=1;$m<=12;$m++){$v=(float)($months[$m]??$months[(string)$m]??0);if($v<0)throw new InvalidArgumentException('Nilai rencana bulanan tidak boleh negatif');$values[$m]=$v;}if(array_sum($values)>(float)$plan['item']['jumlah']+0.01)throw new InvalidArgumentException('Total rencana bulanan melebihi pagu rincian');$u=$this->user['username']??'system';$this->db->begin();try{foreach($values as $m=>$v)$this->db->query('INSERT INTO rencana_realisasi_anggaran_neo(dokumen,anggaran_id,kd_wilayah,kd_opd,tahun,kd_sub_keg,kd_akun,jenis,bulan,nilai,username_insert,is_deleted) VALUES(?,?,?,?,?,?,?,?,?,?,?,0) ON DUPLICATE KEY UPDATE nilai=VALUES(nilai),tgl_update=NOW(),username_update=VALUES(username_insert),is_deleted=0',[$logical,$anggaranId,$this->user['kd_wilayah'],$this->user['kd_opd'],$this->user['tahun'],$plan['item']['kd_sub_keg'],$plan['item']['kd_akun'],'belanja',$m,$v,$u]);$this->db->commit();}catch(Throwable $e){$this->db->rollback();throw $e;}return $this->monthlyPlan($logical,$anggaranId);
+        $plan=$this->monthlyPlan($logical,$anggaranId);$this->assertMonthlyWrite($logical,$plan['item']['kd_sub_keg']);$values=[];for($m=1;$m<=12;$m++){$v=(float)($months[$m]??$months[(string)$m]??0);if($v<0)throw new InvalidArgumentException('Nilai rencana bulanan tidak boleh negatif');$values[$m]=$v;}if(array_sum($values)>(float)$plan['item']['jumlah']+0.01)throw new InvalidArgumentException('Total rencana bulanan melebihi pagu rincian');$u=$this->user['username']??'system';$this->db->begin();try{$this->assertMonthlyWrite($logical,$plan['item']['kd_sub_keg'],true);foreach($values as $m=>$v)$this->db->query('INSERT INTO rencana_realisasi_anggaran_neo(dokumen,anggaran_id,kd_wilayah,kd_opd,tahun,kd_sub_keg,kd_akun,jenis,bulan,nilai,username_insert,is_deleted) VALUES(?,?,?,?,?,?,?,?,?,?,?,0) ON DUPLICATE KEY UPDATE nilai=VALUES(nilai),tgl_update=NOW(),username_update=VALUES(username_insert),is_deleted=0',[$logical,$anggaranId,$this->user['kd_wilayah'],$this->user['kd_opd'],$this->user['tahun'],$plan['item']['kd_sub_keg'],$plan['item']['kd_akun'],'belanja',$m,$v,$u]);$this->db->commit();}catch(Throwable $e){$this->db->rollback();throw $e;}return $this->monthlyPlan($logical,$anggaranId);
     }
 
     public function accountMonthlyRows(string $logical,string $subCode):array
     {
         if(!in_array($logical,['dpa','dppa'],true))throw new InvalidArgumentException('Rencana rekening hanya untuk DPA/DPPA');
-        $table=$this->table($logical);[$scope,$params]=$this->scope('a');$params[]=$subCode;
+        BudgetDetailAccess::assertAssignment($this->db, $this->user, $subCode, 'view');
+        $table=$this->table($logical);[$scope,$params]=$this->assignedScope('a');$params[]=$subCode;
         $rows=$this->db->query("SELECT a.kd_akun,MAX(COALESCE(k.uraian,a.kd_akun)) uraian,SUM(a.jumlah) pagu,COUNT(*) jumlah_uraian FROM `$table` a LEFT JOIN akun_neo k ON k.kode=a.kd_akun AND k.is_deleted=0 WHERE $scope AND a.kd_sub_keg=? AND a.kd_akun IS NOT NULL AND a.kd_akun<>'' GROUP BY a.kd_akun ORDER BY a.kd_akun",$params)->fetchAll();
         foreach($rows as &$row){$plan=$this->db->query('SELECT bulan,nilai FROM rencana_rekening_anggaran_neo WHERE dokumen=? AND kd_wilayah=? AND kd_opd=? AND tahun=? AND kd_sub_keg=? AND kd_akun=? AND jenis=? AND is_deleted=0 ORDER BY bulan',[$logical,$this->user['kd_wilayah'],$this->user['kd_opd'],$this->user['tahun'],$subCode,$row['kd_akun'],'belanja'])->fetchAll();$months=array_fill(1,12,0.0);foreach($plan as $value)$months[(int)$value['bulan']]=(float)$value['nilai'];$row['pagu']=(float)$row['pagu'];$row['months']=$months;$row['total_rencana']=array_sum($months);$row['sisa']=$row['pagu']-$row['total_rencana'];}unset($row);return$rows;
     }
@@ -216,15 +271,16 @@ class AnggaranDocumentService
     {
         $this->assertCanWrite(); BudgetScheduleService::assertOpen($this->db, $this->user, $logical);
         if($kind!=='belanja')throw new InvalidArgumentException('Rencana pendapatan akan mengikuti rekening pendapatan pada DPA Pendapatan; rincian ini adalah rekening belanja');
+        $this->assertMonthlyWrite($logical,$subCode);
         $rows=$this->accountMonthlyRows($logical,$subCode);$target=null;foreach($rows as $row)if($row['kd_akun']===$account){$target=$row;break;}if(!$target)throw new RuntimeException('Kode rekening level akhir tidak ditemukan pada sub kegiatan');
         $values=[];for($month=1;$month<=12;$month++){$value=(float)($months[$month]??$months[(string)$month]??0);if($value<0)throw new InvalidArgumentException('Nilai bulanan tidak boleh negatif');$values[$month]=$value;}if(array_sum($values)>$target['pagu']+0.01)throw new InvalidArgumentException('Total pembagian bulanan melebihi pagu rekening Rp '.number_format($target['pagu'],0,',','.'));
-        $this->db->begin();try{foreach($values as $month=>$value)$this->db->query('INSERT INTO rencana_rekening_anggaran_neo(dokumen,kd_wilayah,kd_opd,tahun,kd_sub_keg,kd_akun,jenis,bulan,nilai,username_insert,is_deleted) VALUES(?,?,?,?,?,?,?,?,?,?,0) ON DUPLICATE KEY UPDATE nilai=VALUES(nilai),tgl_update=NOW(),username_update=VALUES(username_insert),is_deleted=0',[$logical,$this->user['kd_wilayah'],$this->user['kd_opd'],$this->user['tahun'],$subCode,$account,$kind,$month,$value,$this->user['username']??'system']);$this->db->commit();}catch(Throwable $e){$this->db->rollback();throw$e;}return$this->accountMonthlyRows($logical,$subCode);
+        $this->db->begin();try{$this->assertMonthlyWrite($logical,$subCode,true);foreach($values as $month=>$value)$this->db->query('INSERT INTO rencana_rekening_anggaran_neo(dokumen,kd_wilayah,kd_opd,tahun,kd_sub_keg,kd_akun,jenis,bulan,nilai,username_insert,is_deleted) VALUES(?,?,?,?,?,?,?,?,?,?,0) ON DUPLICATE KEY UPDATE nilai=VALUES(nilai),tgl_update=NOW(),username_update=VALUES(username_insert),is_deleted=0',[$logical,$this->user['kd_wilayah'],$this->user['kd_opd'],$this->user['tahun'],$subCode,$account,$kind,$month,$value,$this->user['username']??'system']);$this->db->commit();}catch(Throwable $e){$this->db->rollback();throw$e;}return$this->accountMonthlyRows($logical,$subCode);
     }
     public function setApproval(string $logical,string $subCode,bool $approved,string $scenario='KUNCI'):array
     {
-        BudgetScheduleService::assertOpen($this->db, $this->user, $logical);
         $role=$this->user['type_user']??'viewer';
         if(!in_array($role,['super_admin','admin_wilayah','tapd','kepala_opd','pa_kpa'],true))throw new RuntimeException('Role tidak memiliki kewenangan persetujuan dokumen');
+        BudgetScheduleService::assertOpen($this->db, $this->user, $logical);
         if(in_array($logical,['rkpd','rkpd_p'],true)&&!in_array($role,['super_admin','admin_wilayah','tapd'],true))throw new RuntimeException('Validasi pagu RKPD merupakan kewenangan TAPD');
         if(in_array($role,['super_admin','admin_wilayah','tapd'],true)&&(($this->user['kd_opd']??'0')==='0'))throw new RuntimeException('Pilih satu OPD terlebih dahulu sebelum memberikan persetujuan');
         $subCode=trim($subCode);if($subCode==='')throw new InvalidArgumentException('Sub kegiatan wajib dipilih');
@@ -247,11 +303,11 @@ class AnggaranDocumentService
     }
     public function recapRows(string $logical):array
     {
-        if(str_starts_with($logical,'rkpd'))throw new InvalidArgumentException('Rekap rincian harga berlaku untuk Renja sampai DPPA');$table=$this->table($logical);[$scope,$p]=$this->scope('a');$change=$this->isChange($logical);$before=$change?'COALESCE(SUM(a.jumlah_awal),0)':'0';return $this->db->query("SELECT a.kd_sub_keg,MAX(a.uraian) uraian,COALESCE(a.kd_akun,'-') kd_akun,$before sebelum,COALESCE(SUM(a.jumlah),0) sesudah,COALESCE(SUM(CASE WHEN a.kd_akun LIKE '5.1%' THEN a.jumlah ELSE 0 END),0) operasi,COALESCE(SUM(CASE WHEN a.kd_akun LIKE '5.2%' THEN a.jumlah ELSE 0 END),0) modal FROM `$table` a WHERE $scope GROUP BY a.kd_sub_keg,a.kd_akun ORDER BY a.kd_sub_keg,a.kd_akun",$p)->fetchAll();
+        if(str_starts_with($logical,'rkpd'))throw new InvalidArgumentException('Rekap rincian harga berlaku untuk Renja sampai DPPA');$table=$this->table($logical);[$scope,$p]=$this->assignedScope('a');$change=$this->isChange($logical);$before=$change?'COALESCE(SUM(a.jumlah_awal),0)':'0';return $this->db->query("SELECT a.kd_sub_keg,MAX(a.uraian) uraian,COALESCE(a.kd_akun,'-') kd_akun,$before sebelum,COALESCE(SUM(a.jumlah),0) sesudah,COALESCE(SUM(CASE WHEN a.kd_akun LIKE '5.1%' THEN a.jumlah ELSE 0 END),0) operasi,COALESCE(SUM(CASE WHEN a.kd_akun LIKE '5.2%' THEN a.jumlah ELSE 0 END),0) modal FROM `$table` a WHERE $scope GROUP BY a.kd_sub_keg,a.kd_akun ORDER BY a.kd_sub_keg,a.kd_akun",$p)->fetchAll();
     }
     public function monthlySummary(string $logical,?string $subCode=null):array
     {
-        $subCode=$subCode??$this->currentSubCode;[$scope,$p]=$this->scope('r');$p[]=$logical;$extra='';if($subCode!==null){$extra=' AND r.kd_sub_keg=?';$p[]=$subCode;}$rows=$this->db->query("SELECT r.bulan,SUM(r.nilai) nilai FROM rencana_rekening_anggaran_neo r WHERE $scope AND r.dokumen=? AND r.jenis='belanja'$extra GROUP BY r.bulan ORDER BY r.bulan",$p)->fetchAll();$out=array_fill(1,12,0.0);foreach($rows as $r)$out[(int)$r['bulan']]=(float)$r['nilai'];return$out;
+        $subCode=$subCode??$this->currentSubCode;[$scope,$p]=$this->assignedScope('r');$p[]=$logical;$extra='';if($subCode!==null){$extra=' AND r.kd_sub_keg=?';$p[]=$subCode;}$rows=$this->db->query("SELECT r.bulan,SUM(r.nilai) nilai FROM rencana_rekening_anggaran_neo r WHERE $scope AND r.dokumen=? AND r.jenis='belanja'$extra GROUP BY r.bulan ORDER BY r.bulan",$p)->fetchAll();$out=array_fill(1,12,0.0);foreach($rows as $r)$out[(int)$r['bulan']]=(float)$r['nilai'];return$out;
     }
     public function exportRecapExcel(string $logical):string
     {
@@ -387,6 +443,7 @@ class AnggaranDocumentService
 
     private function rkaRevenueRows(): array
     {
+        if (UserSubActivityAssignments::isScoped($this->user)) return [];
         // Databases set up before the RKA Pendapatan import can still export RKA.
         if (!$this->db->query("SHOW TABLES LIKE 'rka\_pendapatan\_neo'")->fetchColumn()) return [];
         [$scope, $params] = $this->scope('p', false);
@@ -512,7 +569,7 @@ class AnggaranDocumentService
             $sheet->setCellValue("E$expenseRow", "=E$root");
         }
 
-        [$scope, $params] = $this->scope('p');
+        [$scope, $params] = $this->assignedScope('p');
         $pending = !$isRka ? [] : $this->db->query(
             "SELECT p.kd_sub_keg,p.uraian,p.jumlah_pagu FROM sub_keg_renja_neo p
              WHERE $scope AND p.jumlah_rincian IS NULL AND p.jumlah_pagu>0

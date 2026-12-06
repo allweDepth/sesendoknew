@@ -128,6 +128,7 @@
         <div class="ui tab" data-tab="opd-editor-access"><div id="opdEditorMenuAccess"></div></div>
         <div class="ui tab" data-tab="opd-assignments">
           <div id="opdAssignmentStatus" class="ui message" role="status"></div>
+          <div id="opdOfficialAssignments" hidden></div>
           <div id="opdAssignmentRows"></div>
           <button id="newOpdAssignment" class="ui small basic primary button" type="button" hidden><i class="plus icon"></i> Tambah Subkegiatan</button>
           <button id="retryOpdAssignments" class="ui small basic button" type="button" hidden>Muat ulang</button>
