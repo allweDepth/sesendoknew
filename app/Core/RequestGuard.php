@@ -9,7 +9,7 @@ final class RequestGuard
     'MapsController' => ['saveGeometry', 'saveStyle', 'upload', 'delete'],
     'DynamicController' => ['import'],
     'KontrakController' => ['saveRealization', 'deleteRealizationDocument', 'saveItems',
-      'saveRab', 'saveSchedule', 'importRab', 'uploadDocument', 'deleteDocument',
+      'saveRab', 'saveRabTotal', 'saveSchedule', 'addendumMutate', 'importRab', 'uploadDocument', 'deleteDocument',
       'procurementSave', 'procurementGenerateSwakelola', 'procurementDelete', 'procurementBundlePdf', 'savePrintSettings', 'saveOfferPrint'],
     'LaporanKeuanganController' => ['saveBalances', 'saveNotes', 'importBalances', 'verifyTransaction'],
     'ReferensiController' => ['store', 'update', 'delete'],

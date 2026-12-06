@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/ContractAddendumEffectiveService.php';
 require_once __DIR__.'/BudgetApprovalService.php';
 require_once __DIR__.'/ContractValueService.php';
 
@@ -1616,6 +1617,11 @@ UPDATE DATA DENGAN DUPLICATE HANDLER
 
       try {
 
+        if ($table === 'kontrak_neo' && array_intersect(array_keys($diff),[
+          'nilai_kontrak','total_anggaran','anggaran_id','tahap','kd_sub_keg','kd_wilayah','kd_opd','tahun','tanggal_kontrak',
+        ])) {
+          (new ContractAddendumEffectiveService($this->db))->assertOriginalEditable((int)$id);
+        }
         (new PaguLimitService($this->user))->validate($table, array_merge($oldData, $diff), (int)$id);
 
         $this->db->update(
@@ -2194,7 +2200,12 @@ DELETE (FULL IDENTIK LOGIC ASLI)
     if ($table === 'kontrak_neo' && $rows) {
       $ids = array_map('intval', array_column($rows, 'id'));
       $marks = implode(',', array_fill(0, count($ids), '?'));
-      $totals = $this->db->query("SELECT kontrak_id,COUNT(*) jumlah_rab,SUM(jumlah_hps) estimasi_hps_rab,SUM(jumlah_negoisasi) estimasi_nego_rab FROM rab_paket_neo WHERE is_deleted=0 AND kontrak_id IN ($marks) GROUP BY kontrak_id", $ids)->fetchAll();
+      $totals = $this->db->query("SELECT r.kontrak_id,
+          SUM(CASE WHEN a.kontrak_id IS NULL OR r.urutan_addendum IS NOT NULL THEN 1 ELSE 0 END) jumlah_rab,
+          SUM(r.jumlah_hps) estimasi_hps_rab,
+          SUM(CASE WHEN a.kontrak_id IS NULL THEN r.jumlah_negoisasi ELSE r.jumlah_addendum END) estimasi_nego_rab
+          FROM rab_paket_neo r LEFT JOIN kontrak_addendum_berlaku_neo a ON a.kontrak_id=r.kontrak_id
+          WHERE r.is_deleted=0 AND r.kontrak_id IN ($marks) GROUP BY r.kontrak_id", $ids)->fetchAll();
       $byId = array_column($totals, null, 'kontrak_id');
       foreach ($rows as &$row) $row += $byId[$row['id']] ?? ['jumlah_rab'=>0,'estimasi_hps_rab'=>0,'estimasi_nego_rab'=>0];
       unset($row);

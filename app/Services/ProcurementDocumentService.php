@@ -43,8 +43,10 @@ final class ProcurementDocumentService
         ContractAccessService::assert($this->user,$row);$this->user=OfficialLetterheadPdfService::forContract($this->user,$row);$row=ContractOfficialService::resolve($row);$row['sumber_dana']='APBD';$row['print_settings']=ContractPrintSettingsService::get($id);
         foreach(['nama_opd','alamat_opd'] as $field)$row[$field]=$this->user[$field]??'';
         $kop=OfficialLetterheadPdfService::settings($this->user);$row['email_opd']=$kop['email']??'';
-        $row['rab']=$this->db->query('SELECT * FROM rab_paket_neo WHERE kontrak_id=? AND is_deleted=0 ORDER BY COALESCE(NULLIF(urutan,0),id),id',[$id])->fetchAll();
-        $row['rab_totals']=RabTotalService::totals($id);if($row['rab_totals']['stages']['hps']['manual'])$row['nilai_hps']=$row['rab_totals']['stages']['hps']['total'];
+        $row['rab']=$this->db->query('SELECT * FROM rab_paket_neo WHERE kontrak_id=? AND is_deleted=0 AND khusus_addendum=0 ORDER BY COALESCE(NULLIF(urutan,0),id),id',[$id])->fetchAll();
+        $initial = $this->db->query("SELECT nilai_awal FROM kontrak_addendum_neo WHERE kontrak_id=? AND status='FINAL' ORDER BY urutan LIMIT 1",[$id])->fetchColumn();
+        if ($initial !== false) $row['nilai_kontrak'] = $initial;
+        $row['rab_totals']=RabTotalService::totals($id, false);if($row['rab_totals']['stages']['hps']['manual'])$row['nilai_hps']=$row['rab_totals']['stages']['hps']['total'];
         $row['dokumen_referensi']=[];foreach($this->db->query('SELECT kode_dokumen,nomor_dokumen,tanggal_dokumen FROM dokumen_pengadaan_neo WHERE kontrak_id=? AND is_deleted=0 ORDER BY id',[$id])->fetchAll() as $ref)$row['dokumen_referensi'][$ref['kode_dokumen']]=$ref;
         $vendor=$row['rekanan_id']?$this->db->query('SELECT no_rekening,bank_rekening,atas_nama_rekening,nama_notaris_pendirian,no_akta_perubahan,tgl_akta_perubahan,nama_notaris_perubahan FROM rekanan_neo WHERE id=? AND is_deleted=0',[$row['rekanan_id']])->fetch():[];
         return $row+($vendor?:[]);

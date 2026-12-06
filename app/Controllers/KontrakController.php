@@ -308,6 +308,47 @@ class KontrakController extends Controller
     } catch(Throwable $e) {header('Content-Type: application/json;charset=UTF-8');echo JsonResponse::error($e->getMessage(),400);}
     exit;
   }
+  public function addendumRead(): void
+  {
+    $this->json(fn() => $this->addendumService()->read((int)($_GET['contract_id'] ?? 0), (int)($_GET['id'] ?? 0)));
+  }
+
+  public function addendumMutate(): void
+  {
+    $this->json(function () {
+      $input = $this->payload();
+      $contract = (int)($input['contract_id'] ?? 0);
+      $service = $this->addendumService();
+      $id = $service->mutate($contract, $input, $_FILES['file'] ?? null);
+      return $service->read($contract, $id);
+    }, 'Data addendum berhasil disimpan');
+  }
+
+  public function addendumDownload(): void
+  {
+    if (!Auth::check()) {
+      http_response_code(401);
+      return;
+    }
+    try {
+      $file = $this->addendumService()->download((int)($_GET['contract_id'] ?? 0), (int)($_GET['id'] ?? 0), (int)($_GET['file_id'] ?? 0));
+    } catch (InvalidArgumentException | ContractAssignmentAccessDenied $e) {
+      http_response_code(404);
+      return;
+    }
+    header('Content-Type: '.$file['mime']);
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: private, no-store');
+    header("Content-Disposition: attachment; filename*=UTF-8''".rawurlencode($file['nama_file']));
+    echo $file['isi'];
+  }
+
+  private function addendumService(): ContractAddendumService
+  {
+    require_once __DIR__.'/../Services/ContractAddendumService.php';
+    return new ContractAddendumService(Auth::scopedUser());
+  }
+
   private function json(callable $callback, string $message = 'Data berhasil dimuat'): void
   {
     header('Content-Type: application/json;charset=UTF-8');
@@ -318,7 +359,8 @@ class KontrakController extends Controller
     try {
       echo JsonResponse::success($message, [], $callback());
     } catch (Throwable $e) {
-      echo JsonResponse::error($e->getMessage(), $e instanceof FieldValidationException ? 422 : 400, $e instanceof FieldValidationException ? $e->errors : []);
+      $status = $e instanceof ContractAssignmentAccessDenied ? 403 : ($e instanceof FieldValidationException ? 422 : 400);
+      echo JsonResponse::error($e->getMessage(), $status, $e instanceof FieldValidationException ? $e->errors : []);
     }
   }
   private function payload(): array

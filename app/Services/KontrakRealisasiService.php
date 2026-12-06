@@ -10,6 +10,7 @@ require_once __DIR__ . '/../Core/Auth.php';
 require_once __DIR__ . '/../../vendor/tecnickcom/tcpdf/tcpdf.php';
 require_once __DIR__ . '/PageSetupService.php';
 require_once __DIR__.'/ContractAccessService.php';
+require_once __DIR__.'/ContractAddendumEffectiveService.php';
 require_once __DIR__ . '/RealisasiKeuanganService.php';
 require_once __DIR__ . '/ProcurementDocumentService.php';
 require_once __DIR__ . '/OfficialLetterheadPdfService.php';
@@ -98,7 +99,7 @@ class KontrakRealisasiService
       if($approval){$stage=BudgetApprovalService::stage($approval);$params=[$approval['id']];$where='s.pengesahan_id=?';if($subActivity!==''){$where.=' AND s.kd_sub_keg=?';$params[]=$subActivity;}if(trim($search)!==''){$where.=' AND (s.uraian LIKE ? OR s.kd_sub_keg LIKE ? OR s.kd_akun LIKE ?)';array_push($params,...array_fill(0,3,'%'.trim($search).'%'));}
         [$access,$accessParams]=ContractAccessService::condition($this->user,'a');$where.=str_replace('a.kd_sub_keg','s.kd_sub_keg',$access);array_push($params,...$accessParams);
         $rows=$this->db->query('SELECT s.tahap,s.anggaran_id,s.kd_sub_keg,s.kd_akun,s.uraian,s.pagu,s.pengesahan_id pengesahan_anggaran_id FROM anggaran_pengesahan_rincian_neo s JOIN anggaran_pengesahan_neo a ON a.id=s.pengesahan_id WHERE '.$where.' ORDER BY s.kd_sub_keg,s.kd_akun,s.uraian LIMIT '.max(10,min($limit,100)),$params)->fetchAll();
-        foreach($rows as&$r){$used=(float)($this->db->query('SELECT COALESCE(SUM(i.nilai_kontrak),0) n FROM kontrak_item_neo i JOIN kontrak_neo k ON k.id=i.kontrak_id AND k.is_deleted=0 AND k.setujui=1 WHERE i.tahap=? AND i.anggaran_id=? AND i.kontrak_id<>? AND i.is_deleted=0',[$stage,$r['anggaran_id'],$contractId])->fetch()['n']??0);$r['pagu']=(float)$r['pagu'];$r['nilai_terpakai']=$used;$r['pagu_tersedia']=max(0,$r['pagu']-$used);$r['dokumen_anggaran']=BudgetApprovalService::label($approval);}unset($r);return$rows;
+        foreach($rows as&$r){$used=(float)($this->db->query('SELECT COALESCE(SUM(i.nilai_kontrak),0) n FROM kontrak_item_neo i JOIN kontrak_neo k ON k.id=i.kontrak_id AND k.is_deleted=0 AND '.ContractAddendumEffectiveService::RESERVED.' WHERE i.tahap=? AND i.anggaran_id=? AND i.kontrak_id<>? AND i.is_deleted=0',[$stage,$r['anggaran_id'],$contractId])->fetch()['n']??0);$r['pagu']=(float)$r['pagu'];$r['nilai_terpakai']=$used;$r['pagu_tersedia']=max(0,$r['pagu']-$used);$r['dokumen_anggaran']=BudgetApprovalService::label($approval);}unset($r);return$rows;
       }
     }
     [$w, $o, $y] = $this->scope();
@@ -122,7 +123,7 @@ class KontrakRealisasiService
                     GREATEST(b.jumlah-COALESCE(ci.nilai_terpakai,0),0) pagu_tersedia
               FROM $table b
               LEFT JOIN (SELECT i.tahap,i.anggaran_id,SUM(i.nilai_kontrak) nilai_terpakai
-                         FROM kontrak_item_neo i JOIN kontrak_neo k ON k.id=i.kontrak_id AND k.is_deleted=0 AND k.setujui=1
+                         FROM kontrak_item_neo i JOIN kontrak_neo k ON k.id=i.kontrak_id AND k.is_deleted=0 AND ".ContractAddendumEffectiveService::RESERVED."
                          WHERE i.is_deleted=0" . ($contractId > 0 ? ' AND i.kontrak_id<>' . (int)$contractId : '') . "
                          GROUP BY i.tahap,i.anggaran_id) ci ON ci.tahap='$stage' AND ci.anggaran_id=b.id
              WHERE $scope$fallback AND (?='' OR b.kd_sub_keg=?) AND (b.kd_sub_keg LIKE ? OR b.kd_akun LIKE ? OR b.uraian LIKE ? OR CAST(b.jumlah AS CHAR) LIKE ?)
@@ -169,7 +170,10 @@ class KontrakRealisasiService
       $item['rekening'] = $account['label'] ?? $item['kd_akun'];
     }
     unset($item);
-    return ['contract' => ['id' => $header['id'], 'nomor_kontrak' => $header['nomor_kontrak'], 'nilai_kontrak' => (float)$header['nilai_kontrak']], 'items' => $items];
+    $effective = new ContractAddendumEffectiveService($this->db);
+    $current = $effective->current($contractId);
+    return ['contract' => ['id' => $header['id'], 'nomor_kontrak' => $header['nomor_kontrak'], 'nilai_kontrak' => (float)$header['nilai_kontrak']],
+        'items' => $items, 'addendum_berlaku' => $current, 'rab_berlaku' => $current ? $effective->rab($contractId) : []];
   }
 
   public function realizationDetail(int $id): array
@@ -185,8 +189,10 @@ class KontrakRealisasiService
   public function saveRealization(array $payload, array $items, array $files=[]): array
   {
     $this->assertCanWrite();
-    $realizationId=(int)($payload['realization_id']??0);$editing=$realizationId>0;$old=$editing?$this->realizationDetail($realizationId):null;
-    $contractId = $editing?(int)$old['contract_id']:(int)($payload['contract_id'] ?? 0);
+    $realizationId = (int)($payload['realization_id'] ?? 0);
+    $editing = $realizationId > 0;
+    $anchor = $editing ? $this->realizationDetail($realizationId) : null;
+    $contractId = $editing ? (int)$anchor['contract_id'] : (int)($payload['contract_id'] ?? 0);
     $date = trim((string)($payload['tanggal'] ?? ''));
     $description = trim((string)($payload['uraian_transaksi'] ?? ''));
     $note = trim((string)($payload['keterangan'] ?? ''));
@@ -198,45 +204,59 @@ class KontrakRealisasiService
     if (!$contractId || !$date || !$description) throw new InvalidArgumentException('Kontrak, tanggal, dan uraian transaksi wajib diisi');
     $transactionDate = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
     if ($transactionDate === false || $transactionDate->format('Y-m-d') !== $date) throw new InvalidArgumentException('Tanggal transaksi tidak valid');
-    $header = $this->contractHeader($contractId,true);
-    if ((int)$transactionDate->format('Y') !== (int)$header['tahun']) throw new InvalidArgumentException('Tanggal realisasi harus berada pada tahun kontrak.');
-    $contractItems = $this->contractItems($contractId);
-    $lookup = [];
-    foreach ($contractItems as $item) $lookup[$item['tahap'] . ':' . $item['anggaran_id']] = $item;
-    $total = 0.0;
-    $rows = [];
-    foreach ($items as $index => $item) {
-      $stage = strtolower(trim((string)($item['tahap'] ?? '')));
-      $budgetId = (int)($item['anggaran_id'] ?? 0);
-      $amount = (float)($item['jumlah'] ?? 0);
-      $rawLraAmount = $item['nilai_lra'] ?? 0;
-      if (!is_numeric($rawLraAmount)) throw new InvalidArgumentException('Nilai belanja LRA per rekening harus berupa angka.');
-      $lraAmount = (float)$rawLraAmount;
-      $physical = (float)($item['progress_fisik'] ?? 0);
-      $key = $stage . ':' . $budgetId;
-      if (!$amount) continue;
-      if (!isset($lookup[$key])) throw new InvalidArgumentException('Uraian realisasi ke-' . ($index + 1) . ' bukan bagian dari kontrak');
-      if ($amount < 0) throw new InvalidArgumentException('Jumlah realisasi tidak boleh negatif');
-      if (!is_finite($lraAmount) || $lraAmount < 0) throw new InvalidArgumentException('Nilai belanja LRA per rekening tidak valid.');
-      if ($physical < 0 || $physical > 100) throw new InvalidArgumentException('Persentase fisik harus 0 sampai 100');
-      $total += $amount;
-      $rows[] = ['item' => $lookup[$key], 'jumlah' => $amount, 'nilai_lra' => $lraAmount, 'progress_fisik' => $physical];
-    }
-    if (!$rows) throw new InvalidArgumentException('Isi jumlah realisasi minimal pada satu uraian');
-    $lraTotal = array_sum(array_column($rows, 'nilai_lra'));
-    if (in_array($transactionType, ['LS', 'UANG_MUKA_KONTRAK', 'UP', 'TU'], true) && $lraTotal <= 0) {
-      throw new InvalidArgumentException('Isi nilai pengeluaran belanja LRA per rekening berdasarkan SP2D atau SPJ yang sah.');
-    }
-    if (in_array($transactionType, ['PROGRES', 'GU'], true) && $lraTotal > 0) {
-      throw new InvalidArgumentException('Progres dan SP2D GU tidak boleh menambah nilai belanja LRA.');
-    }
-    $oldTotal = $editing && ($old['keuangan']['jenis_transaksi'] ?? '') !== 'GU' ? (float)$old['jumlah'] : 0.0;
-    $existing = (float)($this->db->query("SELECT COALESCE(SUM(CASE WHEN t.jenis_transaksi='GU' THEN 0 ELSE dr.jumlah END),0) total FROM daftar_realisasi_neo dr LEFT JOIN laporan_keuangan_transaksi_neo t ON CONVERT(t.transaksi_uuid USING utf8mb4) COLLATE utf8mb4_general_ci=CONVERT(dr.transaksi_uuid USING utf8mb4) COLLATE utf8mb4_general_ci AND CONVERT(t.kd_wilayah USING utf8mb4) COLLATE utf8mb4_general_ci=CONVERT(dr.kd_wilayah USING utf8mb4) COLLATE utf8mb4_general_ci AND CONVERT(t.kd_opd USING utf8mb4) COLLATE utf8mb4_general_ci=CONVERT(dr.kd_opd USING utf8mb4) COLLATE utf8mb4_general_ci AND t.tahun=dr.tahun WHERE dr.kontrak_id=? AND dr.is_deleted=0", [$contractId])->fetch()['total'] ?? 0)-$oldTotal;
-    if ($existing + ($countsTowardContract ? $total : 0) > (float)$header['nilai_kontrak'] + 0.01) throw new InvalidArgumentException('Total realisasi melebihi nilai kontrak');
-    $transactionUuid=$editing&&$old['transaksi_uuid']!==''?$old['transaksi_uuid']:$this->uuid();$stored=$this->storeRealizationFiles($header,$transactionUuid,$files);
-    $ownsTransaction=!$this->db->inTransaction();
-    if($ownsTransaction)$this->db->begin();
+    $stored = [];
+    $ownsTransaction = !$this->db->inTransaction();
+    if ($ownsTransaction) $this->db->begin();
     try {
+      $header = $this->contractHeader($contractId,true,true);
+      if ((int)$transactionDate->format('Y') !== (int)$header['tahun']) throw new InvalidArgumentException('Tanggal realisasi harus berada pada tahun kontrak.');
+      $old = $editing ? $this->realizationDetail($realizationId) : null;
+      $contractItems = $this->contractItems($contractId);
+      $lookup = [];
+      foreach ($contractItems as $item) $lookup[$item['tahap'] . ':' . $item['anggaran_id']] = $item;
+      $total = 0.0;
+      $rows = [];
+      foreach ($items as $index => $item) {
+        $stage = strtolower(trim((string)($item['tahap'] ?? '')));
+        $budgetId = (int)($item['anggaran_id'] ?? 0);
+        $amount = (float)($item['jumlah'] ?? 0);
+        $rawLraAmount = $item['nilai_lra'] ?? 0;
+        if (!is_numeric($rawLraAmount)) throw new InvalidArgumentException('Nilai belanja LRA per rekening harus berupa angka.');
+        $lraAmount = (float)$rawLraAmount;
+        $physical = (float)($item['progress_fisik'] ?? 0);
+        $key = $stage . ':' . $budgetId;
+        if (!$amount) continue;
+        if (!isset($lookup[$key])) throw new InvalidArgumentException('Uraian realisasi ke-' . ($index + 1) . ' bukan bagian dari kontrak');
+        if ($amount < 0) throw new InvalidArgumentException('Jumlah realisasi tidak boleh negatif');
+        if (!is_finite($lraAmount) || $lraAmount < 0) throw new InvalidArgumentException('Nilai belanja LRA per rekening tidak valid.');
+        if ($physical < 0 || $physical > 100) throw new InvalidArgumentException('Persentase fisik harus 0 sampai 100');
+        $total += $amount;
+        $rows[] = ['item' => $lookup[$key], 'jumlah' => $amount, 'nilai_lra' => $lraAmount, 'progress_fisik' => $physical];
+      }
+      if (!$rows) throw new InvalidArgumentException('Isi jumlah realisasi minimal pada satu uraian');
+      $lraTotal = array_sum(array_column($rows, 'nilai_lra'));
+      if (in_array($transactionType, ['LS', 'UANG_MUKA_KONTRAK', 'UP', 'TU'], true) && $lraTotal <= 0) {
+        throw new InvalidArgumentException('Isi nilai pengeluaran belanja LRA per rekening berdasarkan SP2D atau SPJ yang sah.');
+      }
+      if (in_array($transactionType, ['PROGRES', 'GU'], true) && $lraTotal > 0) {
+        throw new InvalidArgumentException('Progres dan SP2D GU tidak boleh menambah nilai belanja LRA.');
+      }
+      $oldTotal = $editing && ($old['keuangan']['jenis_transaksi'] ?? '') !== 'GU' ? (float)$old['jumlah'] : 0.0;
+      $existing = (float)($this->db->query("SELECT COALESCE(SUM(CASE WHEN t.jenis_transaksi='GU' THEN 0 ELSE dr.jumlah END),0) total FROM daftar_realisasi_neo dr LEFT JOIN laporan_keuangan_transaksi_neo t ON CONVERT(t.transaksi_uuid USING utf8mb4) COLLATE utf8mb4_general_ci=CONVERT(dr.transaksi_uuid USING utf8mb4) COLLATE utf8mb4_general_ci AND CONVERT(t.kd_wilayah USING utf8mb4) COLLATE utf8mb4_general_ci=CONVERT(dr.kd_wilayah USING utf8mb4) COLLATE utf8mb4_general_ci AND CONVERT(t.kd_opd USING utf8mb4) COLLATE utf8mb4_general_ci=CONVERT(dr.kd_opd USING utf8mb4) COLLATE utf8mb4_general_ci AND t.tahun=dr.tahun WHERE dr.kontrak_id=? AND dr.is_deleted=0", [$contractId])->fetch()['total'] ?? 0)-$oldTotal;
+      if ($existing + ($countsTowardContract ? $total : 0) > (float)$header['nilai_kontrak'] + 0.01) throw new InvalidArgumentException('Total realisasi melebihi nilai kontrak');
+      $effective = new ContractAddendumEffectiveService($this->db);
+      if ($countsTowardContract && $effective->current($contractId)) {
+        $previous = $effective->realizationByBudget($contractId,['uuid'=>$old['transaksi_uuid'] ?? '', 'id'=>$realizationId]);
+        foreach ($rows as $line) {
+          $item = $line['item'];
+          $key = $item['tahap'].':'.$item['anggaran_id'];
+          $previous[$key] = ($previous[$key] ?? 0) + $line['jumlah'];
+          if (round($previous[$key],2) > round((float)$item['nilai_kontrak'],2)) {
+            throw new InvalidArgumentException('Realisasi melebihi alokasi addendum pada '.$item['uraian'].'.');
+          }
+        }
+      }
+      $transactionUuid=$editing&&$old['transaksi_uuid']!==''?$old['transaksi_uuid']:$this->uuid();$stored=$this->storeRealizationFiles($header,$transactionUuid,$files);
       if($editing){if($old['transaksi_uuid']!=='')$this->db->update('daftar_realisasi_neo',['is_deleted'=>1,'tgl_update'=>date('Y-m-d H:i:s'),'username_update'=>$this->user['username']??'system'],'WHERE transaksi_uuid=? AND kontrak_id=?',[$old['transaksi_uuid'],$contractId]);else $this->db->update('daftar_realisasi_neo',['is_deleted'=>1,'tgl_update'=>date('Y-m-d H:i:s'),'username_update'=>$this->user['username']??'system'],'WHERE id=?',[$realizationId]);}
       foreach ($rows as $row) {
         $item = $row['item'];
@@ -295,20 +315,42 @@ class KontrakRealisasiService
   public function delivery(int $contractId): array
   {
     $header = $this->contractHeader($contractId);
-    $rab = $this->db->query('SELECT * FROM rab_paket_neo WHERE kontrak_id=? AND is_deleted=0 ORDER BY COALESCE(NULLIF(urutan,0),id),id', [$contractId])->fetchAll();
+    $rab = $this->db->query('SELECT * FROM rab_paket_neo WHERE kontrak_id=? AND is_deleted=0 AND khusus_addendum=0 ORDER BY COALESCE(NULLIF(urutan,0),id),id', [$contractId])->fetchAll();
+    $effective = new ContractAddendumEffectiveService($this->db);
+    $current = $effective->current($contractId);
+    $activeRab = $current ? $effective->rab($contractId) : $rab;
     $schedule = $this->db->query('SELECT j.* FROM kontrak_jadwal_neo j LEFT JOIN rab_paket_neo r ON r.id=j.rab_id AND r.kontrak_id=j.kontrak_id WHERE j.kontrak_id=? AND j.is_deleted=0 AND (j.rab_id IS NULL OR r.id IS NOT NULL) ORDER BY COALESCE(r.nomor,\'\'),j.rab_id,j.minggu_ke,j.id', [$contractId])->fetchAll();
     $documents = $this->db->query('SELECT id,jenis_dokumen,nomor_dokumen,tanggal_dokumen,judul,nama_file_asli,path_file,mime_type,ukuran,versi,keterangan,tgl_insert FROM kontrak_dokumen_neo WHERE kontrak_id=? AND is_deleted=0 ORDER BY jenis_dokumen,versi DESC', [$contractId])->fetchAll();
-    return ['contract' => $header, 'rab_totals'=>RabTotalService::totals($contractId), 'rab' => $rab, 'schedule' => $schedule, 'curve' => $this->contractCurve($rab, $schedule), 'documents' => $documents, 'can_manage_documents' => !in_array($this->user['type_user'] ?? 'viewer', ['tapd', 'viewer', 'user'], true) && ContractAccessService::canInput($this->user,$header)];
+    if ($current) {
+      $activeIds = array_fill_keys(array_column($activeRab,'id'),true);
+      $schedule = array_values(array_filter($schedule, static fn($week) => isset($activeIds[$week['rab_id']])));
+    }
+    return ['contract' => $header, 'rab_totals'=>RabTotalService::totals($contractId), 'rab' => $activeRab, 'rab_awal' => $rab,
+        'addendum_berlaku' => $current, 'addendum_mengunci_rab' => $current !== null || $effective->hasAddendum($contractId), 'schedule' => $schedule, 'curve' => $this->contractCurve($activeRab, $schedule), 'documents' => $documents, 'can_manage_documents' => !in_array($this->user['type_user'] ?? 'viewer', ['tapd', 'viewer', 'user'], true) && ContractAccessService::canInput($this->user,$header)];
   }
 
   public function saveRabTotal(int $id,string $stage,?float $value):array
   {
     $this->assertCanWrite();$header=$this->contractHeader($id,true);
     if(!in_array($stage,['hps','penawaran','negoisasi'],true))throw new InvalidArgumentException('Tahap RAB tidak valid.');
-    $totals=RabTotalService::totals($id);
-    if($value!==null){RabTotalService::validate($value,$totals['stages'][$stage]['raw'],(float)$header['total_anggaran']);
-      $this->db->query('INSERT INTO kontrak_rab_total_neo(kontrak_id,tahap,nilai,username_update) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE nilai=VALUES(nilai),username_update=VALUES(username_update),tgl_update=CURRENT_TIMESTAMP',[$id,$stage,round($value,2),$this->user['username']??'']);
-    }else $this->db->query('DELETE FROM kontrak_rab_total_neo WHERE kontrak_id=? AND tahap=?',[$id,$stage]);
+    $ownsTransaction = !$this->db->inTransaction();
+    if ($ownsTransaction) $this->db->begin();
+    try {
+      (new ContractAddendumEffectiveService($this->db))->assertOriginalEditable($id);
+      $totals = RabTotalService::totals($id);
+      if ($value !== null) {
+        RabTotalService::validate($value,$totals['stages'][$stage]['raw'],(float)$header['total_anggaran']);
+        $this->db->query('INSERT INTO kontrak_rab_total_neo(kontrak_id,tahap,nilai,username_update) VALUES(?,?,?,?)
+            ON DUPLICATE KEY UPDATE nilai=VALUES(nilai),username_update=VALUES(username_update),tgl_update=CURRENT_TIMESTAMP',
+            [$id,$stage,round($value,2),$this->user['username']??'']);
+      } else {
+        $this->db->query('DELETE FROM kontrak_rab_total_neo WHERE kontrak_id=? AND tahap=?',[$id,$stage]);
+      }
+      if ($ownsTransaction) $this->db->commit();
+    } catch (Throwable $e) {
+      if ($ownsTransaction) $this->db->rollback();
+      throw $e;
+    }
     return RabTotalService::totals($id);
   }
 
@@ -348,6 +390,7 @@ class KontrakRealisasiService
     $kept = [];
     if($transaction)$this->db->begin();
     try {
+      (new ContractAddendumEffectiveService($this->db))->assertOriginalEditable($contractId);
       foreach ($items as $i => $row) {
         $old = (int)$row['id'] > 0 ? ($existingLookup[(int)$row['id']] ?? []) : [];
         $values = ['kontrak_id' => $contractId, 'kontrak_item_id' => array_key_exists('kontrak_item_id', $row) ? (!empty($row['kontrak_item_id']) ? (int)$row['kontrak_item_id'] : null) : ($old['kontrak_item_id'] ?? null), 'tahun' => $header['tahun'], 'kd_wilayah' => $header['kd_wilayah'], 'kd_opd' => $header['kd_opd'], 'id_renja_p' => (int)($row['id_renja_p'] ?? $old['id_renja_p'] ?? 0), 'id_dpa' => (int)($row['id_dpa'] ?? $old['id_dpa'] ?? 0), 'id_dppa' => (int)($row['id_dppa'] ?? $old['id_dppa'] ?? 0), 'nomor' => (string)($row['nomor'] ?? ($i + 1)), 'uraian' => $row['uraian'], 'satuan' => $row['satuan'], 'type' => (string)($row['type'] ?? $old['type'] ?? 'PEKERJAAN'), ('vol_'.$stage) => $row[('vol_'.$stage)], ('harga_sat_'.$stage) => $row[('harga_sat_'.$stage)], 'pajak' => $row['pajak'], ('jumlah_'.$stage) => $row[('jumlah_'.$stage)], 'bobot' => $total > 0 ? ($row[('jumlah_'.$stage)] / $total * 100) : 0, 'keterangan' => (string)($row['keterangan'] ?? $old['keterangan'] ?? ''), 'is_deleted' => 0];
@@ -385,7 +428,9 @@ class KontrakRealisasiService
     $this->assertCanWrite();
     $header = $this->contractHeader($contractId,true);
     if (!$weeks) throw new InvalidArgumentException('Time schedule minimal memiliki satu periode pada item RAB');
-    $rabRows = $this->db->query("SELECT id,bobot,nomor,uraian FROM rab_paket_neo WHERE kontrak_id=? AND is_deleted=0 AND COALESCE(type,'')<>'KETERANGAN'", [$contractId])->fetchAll();
+    $effective = new ContractAddendumEffectiveService($this->db);
+    $current = $effective->current($contractId);
+    $rabRows = $current ? $effective->rab($contractId) : $this->db->query("SELECT id,bobot,nomor,uraian FROM rab_paket_neo WHERE kontrak_id=? AND is_deleted=0 AND COALESCE(type,'')<>'KETERANGAN'", [$contractId])->fetchAll();
     if (!$rabRows) throw new InvalidArgumentException('Simpan RAB terlebih dahulu sebelum membuat Time Schedule');
     $rabById = [];
     foreach ($rabRows as $row) $rabById[(int)$row['id']] = $row;
@@ -425,7 +470,15 @@ class KontrakRealisasiService
     unset($rows);
     $this->db->begin();
     try {
-      $this->db->query('DELETE FROM kontrak_jadwal_neo WHERE kontrak_id=?', [$contractId]);
+      $this->contractHeader($contractId,true,true);
+      if (($effective->current($contractId)['id'] ?? null) !== ($current['id'] ?? null)) {
+        throw new InvalidArgumentException('Addendum berlaku sudah berubah. Muat ulang jadwal terlebih dahulu.');
+      }
+      if ($current) {
+        $this->db->query('DELETE j FROM kontrak_jadwal_neo j JOIN rab_paket_neo r ON r.id=j.rab_id AND r.kontrak_id=j.kontrak_id WHERE j.kontrak_id=? AND j.is_deleted=0 AND r.urutan_addendum IS NOT NULL',[$contractId]);
+      } else {
+        $this->db->query('DELETE FROM kontrak_jadwal_neo WHERE kontrak_id=?', [$contractId]);
+      }
       foreach ($grouped as $rows) foreach ($rows as $row) $this->db->insert('kontrak_jadwal_neo', ['kontrak_id' => $contractId, 'rab_id' => $row['rab_id'], 'minggu_ke' => $row['minggu_ke'], 'tanggal_mulai' => $row['tanggal_mulai'], 'tanggal_selesai' => $row['tanggal_selesai'], 'bobot_rencana' => $row['bobot_rencana'], 'bobot_realisasi' => $row['bobot_realisasi'], 'rencana_kumulatif' => $row['rencana_kumulatif'], 'realisasi_kumulatif' => $row['realisasi_kumulatif'], 'keterangan' => $row['keterangan'], 'kd_wilayah' => $header['kd_wilayah'], 'kd_opd' => $header['kd_opd'], 'tahun' => $header['tahun'], 'username_insert' => $this->user['username'] ?? 'system', 'is_deleted' => 0]);
       $this->db->commit();
     } catch (Throwable $e) {
@@ -717,7 +770,7 @@ class KontrakRealisasiService
       if($snapshot)$budget=$snapshot;
       if (!$budget) throw new InvalidArgumentException('Uraian kontrak ke-' . ($index + 1) . ' tidak ditemukan atau DPA/DPPA belum disetujui dan dikunci');
       ContractAccessService::assert($this->user,array_replace($header,['kd_sub_keg'=>$budget['kd_sub_keg']]),'dapat_input');
-      $used = (float)($this->db->query('SELECT COALESCE(SUM(ci.nilai_kontrak),0) total FROM kontrak_item_neo ci JOIN kontrak_neo k ON k.id=ci.kontrak_id AND k.is_deleted=0 AND k.setujui=1 WHERE ci.tahap=? AND ci.anggaran_id=? AND ci.kontrak_id<>? AND ci.is_deleted=0', [$stage, $budgetId, $contractId])->fetch()['total'] ?? 0);
+      $used = (float)($this->db->query('SELECT COALESCE(SUM(ci.nilai_kontrak),0) total FROM kontrak_item_neo ci JOIN kontrak_neo k ON k.id=ci.kontrak_id AND k.is_deleted=0 AND '.ContractAddendumEffectiveService::RESERVED.' WHERE ci.tahap=? AND ci.anggaran_id=? AND ci.kontrak_id<>? AND ci.is_deleted=0', [$stage, $budgetId, $contractId])->fetch()['total'] ?? 0);
       $available = (float)$budget['jumlah'] - $used;
       if ($value > $available) throw new InvalidArgumentException('Nilai kontrak untuk ' . $budget['kd_sub_keg'] . ' / ' . $budget['uraian'] . ' melebihi pagu tersedia Rp ' . number_format($available, 0, ',', '.'));
       $validated[] = ['pengesahan_anggaran_id'=>$snapshot['pengesahan_anggaran_id']??null,'tahap' => $stage, 'anggaran_id' => $budgetId, 'kd_sub_keg' => $budget['kd_sub_keg'], 'kd_akun' => $budget['kd_akun'], 'uraian' => $budget['uraian'], 'pagu' => (float)$budget['jumlah'], 'nilai_kontrak' => $value];
@@ -726,6 +779,7 @@ class KontrakRealisasiService
     }
     $this->db->begin();
     try {
+      (new ContractAddendumEffectiveService($this->db))->assertOriginalEditable($contractId);
       $this->db->query('DELETE FROM kontrak_item_neo WHERE kontrak_id=?', [$contractId]);
       foreach ($validated as $row) {
         $this->db->insert('kontrak_item_neo', array_merge($row, ['kontrak_id' => $contractId, 'kd_wilayah' => $header['kd_wilayah'], 'kd_opd' => $header['kd_opd'], 'tahun' => $header['tahun'], 'username_insert' => $this->user['username'] ?? 'system', 'is_deleted' => 0]));
@@ -741,7 +795,7 @@ class KontrakRealisasiService
     return ['items' => $validated, 'total_anggaran' => $totalPagu, 'nilai_kontrak' => $totalContract];
   }
 
-  private function contractHeader(int $id, bool $write=false): array
+  private function contractHeader(int $id, bool $write=false, bool $lock=false): array
   {
     [$w, $o, $y] = $this->scope();
     $sql = 'SELECT * FROM kontrak_neo WHERE id=? AND kd_wilayah=? AND tahun=? AND is_deleted=0';
@@ -750,7 +804,7 @@ class KontrakRealisasiService
       $sql .= ' AND kd_opd=?';
       $params[] = $o;
     }
-    $row = $this->db->query($sql . ' LIMIT 1', $params)->fetch();
+    $row = $this->db->query($sql . ' LIMIT 1' . ($lock ? ' FOR UPDATE' : ''), $params)->fetch();
     if (!$row) throw new RuntimeException('Kontrak tidak ditemukan atau bukan dalam lingkup pengguna');
     ContractAccessService::assert($this->user,$row,$write?'dapat_input':'dapat_lihat');
     return ContractOfficialService::resolve($row);
@@ -1161,9 +1215,11 @@ class KontrakRealisasiService
     $scheduleOpdSql .= $scheduleAccessSql;
     array_push($scheduleParams, ...$scheduleAccessParams);
     $scheduleRows = $this->db->query(
-      "SELECT k.id kontrak_id,k.nilai_kontrak,r.id rab_id,r.bobot,j.tanggal_selesai,j.rencana_kumulatif
+      "SELECT k.id kontrak_id,k.nilai_kontrak,r.id rab_id,COALESCE(r.bobot_addendum,r.bobot) bobot,j.tanggal_selesai,j.rencana_kumulatif
        FROM kontrak_neo k
+       LEFT JOIN kontrak_addendum_berlaku_neo a ON a.kontrak_id=k.id
        JOIN rab_paket_neo r ON r.kontrak_id=k.id AND r.is_deleted=0
+           AND (a.kontrak_id IS NULL OR r.urutan_addendum IS NOT NULL)
        LEFT JOIN kontrak_jadwal_neo j ON j.kontrak_id=k.id AND j.rab_id=r.id AND j.is_deleted=0
        WHERE k.kd_wilayah=? AND k.tahun=? AND k.is_deleted=0
          AND EXISTS (SELECT 1 FROM kontrak_jadwal_neo j0 WHERE j0.kontrak_id=k.id AND j0.is_deleted=0)$scheduleOpdSql

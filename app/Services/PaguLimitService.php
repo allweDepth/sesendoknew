@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../Core/DB.php';
+require_once __DIR__.'/ContractAddendumEffectiveService.php';
 
 class PaguLimitService
 {
@@ -46,7 +47,7 @@ class PaguLimitService
             $contracted = (float)($this->db->query(
                 'SELECT COALESCE(SUM(ci.nilai_kontrak),0) total
                    FROM kontrak_item_neo ci
-                   JOIN kontrak_neo k ON k.id=ci.kontrak_id AND k.is_deleted=0 AND k.setujui=1
+                   JOIN kontrak_neo k ON k.id=ci.kontrak_id AND k.is_deleted=0 AND '.ContractAddendumEffectiveService::RESERVED.'
                   WHERE ci.tahap=? AND ci.anggaran_id=? AND ci.is_deleted=0',
                 [$stage, $excludeId]
             )->fetch()['total'] ?? 0);

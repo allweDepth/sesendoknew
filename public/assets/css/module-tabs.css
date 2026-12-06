@@ -16,12 +16,21 @@
   width:100%!important;max-width:100%;margin:0!important;border:1px solid #dbe4ee!important;border-radius:8px!important;
   padding:1rem;box-sizing:border-box;min-width:0;
 }
-#main-content .ui.menu.contract-section-tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));}
+#main-content .ui.menu.contract-section-tabs {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));}
 #main-content .ui.menu.contract-section-tabs>.item {width:100%!important;min-height:48px;}
 #main-content .ui.menu.contract-section-tabs>.blue.item {color:#1678c2;background:#edf6ff;}
 #main-content .ui.menu.contract-section-tabs>.teal.item {color:#00827c;background:#edfafa;}
 #main-content .ui.menu.contract-section-tabs>.orange.item {color:#9d5600;background:#fff7eb;}
 #main-content .ui.menu.contract-section-tabs>.violet.item {color:#6435c9;background:#f5f0ff;}
+#main-content .ui.menu.contract-section-tabs>.green.item {color:#18623c;background:#edf8f1;}
+[data-contract-addendum] .ui.menu {flex-wrap:wrap;}
+[data-contract-addendum] .ui.menu > button.item {background:transparent;cursor:pointer;font:inherit;}
+[data-contract-addendum] fieldset {min-width:0;}
+[data-contract-addendum] summary {cursor:pointer;margin:.7em 0;}
+[data-contract-addendum] [data-rab-addendum="uraian"] {min-width:14rem;}
+[data-contract-addendum] [data-rab-addendum="volume"],
+[data-contract-addendum] [data-rab-addendum="harga"],
+[data-contract-addendum] [data-rab-addendum="pajak"] {min-width:7rem;}
 #pengaturan-tabs {display:grid!important;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));}
 #main-content #pengaturan-tabs>.item {min-height:52px;}
 #procurementDocumentContent .ui.segment>.right.floated.buttons {float:none!important;display:flex;width:max-content;max-width:100%;margin:0 0 .8rem auto;}

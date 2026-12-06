@@ -14,7 +14,7 @@ final class ContractOfferPrintService
         foreach($this->db->query('SELECT kode_dokumen,nomor_dokumen,tanggal_dokumen FROM dokumen_pengadaan_neo WHERE kontrak_id=? AND is_deleted=0 ORDER BY id',[$id])->fetchAll() as $ref)$d['contract']['dokumen_referensi'][$ref['kode_dokumen']]=$ref;
         // A newly entered RAB has no separate offer snapshot yet. Use its saved
         // amounts; existing offer snapshots remain the source for offer printing.
-        foreach($d['rab'] as &$r)if($r['type']!=='KETERANGAN'&&$r['jumlah_penawaran']===null){$r['vol_penawaran']=$r['vol_negoisasi'];$r['harga_sat_penawaran']=$r['harga_sat_negoisasi'];$r['jumlah_penawaran']=$r['jumlah_negoisasi'];}
+        foreach(($d['rab_awal'] ?? $d['rab']) as &$r)if($r['type']!=='KETERANGAN'&&$r['jumlah_penawaran']===null){$r['vol_penawaran']=$r['vol_negoisasi'];$r['harga_sat_penawaran']=$r['harga_sat_negoisasi'];$r['jumlah_penawaran']=$r['jumlah_negoisasi'];}
         unset($r);return $d;
     }
     private function raw(int $id):array{$r=$this->db->query('SELECT settings_json FROM kontrak_print_settings_neo WHERE kontrak_id=?',[$id])->fetch();return $r?(json_decode($r['settings_json'],true,512,JSON_THROW_ON_ERROR)?:[]):[];}

@@ -254,7 +254,7 @@ class KontrakModule extends BaseCrudModule {
         this.contractSettingsSidebar(`Pembulatan RAB ${label}`,`<div class="ui form"><div class="ui info message">Pembulatan ${label} disimpan terpisah dari harga satuan dan jumlah rincian.</div><div class="field"><label>Total perhitungan ${label}</label><input readonly value="${Number(t.raw||0).toLocaleString('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2})}"></div><div class="field"><label>Total ${label} yang digunakan</label><input id="rabManualTotal" type="number" min="0.01" step="0.01" value="${t.total??0}"></div><div class="ui fluid vertical buttons"><button type="button" class="ui teal button" data-rab-round>Simpan Pembulatan ${label}</button><button type="button" class="ui basic button" data-rab-round-reset>Gunakan Total Rincian</button></div></div>`);
     }
     openRabImportSettings(){
-        this.contractSettingsSidebar('Impor HPS / Penawaran / Negosiasi',`<div class="ui form" id="rabImportSettings"><div class="ui info message">Satu file untuk ketiga tahap. Isi volume dan harga satuan masing-masing tahap; jumlah dan pajak dihitung aplikasi. Baris keterangan/divisi tetap disertakan.</div><a class="ui fluid basic blue button" href="${window.appUrl('/kontrak/rab/import-template')}"><i class="download icon"></i>Unduh Template Excel</a><div class="ui divider"></div><h4 class="ui header">Pembulatan total saat impor</h4><p>Kosongkan untuk memakai total perhitungan.</p>${['hps','penawaran','negoisasi'].map(k=>`<div class="field"><label>${{hps:'HPS',penawaran:'Penawaran',negoisasi:'Negosiasi'}[k]}</label><input type="number" min="0.01" step="0.01" data-import-round="${k}" placeholder="Tanpa pembulatan"></div>`).join('')}<div class="field required"><label>File Excel</label><input type="file" id="rabImportSidebarFile" accept=".xlsx,.xls"></div><div class="ui warning message">Impor mengganti rincian RAB paket ini. Periksa data sebelum memilih file.</div></div>`);
+        this.contractSettingsSidebar('Impor HPS / Penawaran / Negosiasi',`<div class="ui form" id="rabImportSettings"><div class="ui info message">Satu file untuk ketiga tahap. Isi volume dan harga satuan masing-masing tahap; jumlah dan pajak dihitung aplikasi. Baris keterangan/divisi tetap disertakan.</div><a class="ui fluid basic blue button" href="${window.appUrl('/kontrak/rab/import-template')}"><i class="download icon"></i>Unduh Template Excel</a><div class="ui divider"></div><h4 class="ui header">Pembulatan total saat impor</h4><p>Kosongkan untuk memakai total perhitungan.</p>${['hps','penawaran','negoisasi'].map(k=>`<div class="field"><label>${stageLabels[k]}</label><input type="number" min="0.01" step="0.01" data-import-round="${k}" placeholder="Tanpa pembulatan"></div>`).join('')}<div class="field required"><label>File Excel</label><input type="file" id="rabImportSidebarFile" accept=".xlsx,.xls"></div><div class="ui warning message">Impor mengganti rincian RAB paket ini. Periksa data sebelum memilih file.</div></div>`);
     }
     openOfferSettings(){this.contractSettingsSidebar('Cetak Penawaran Rekanan','<div id="contractOfferPrintControls"></div>');this.loadOfferPrintSettings();}
 
@@ -475,6 +475,7 @@ class KontrakModule extends BaseCrudModule {
 
 	loadRealizationContract(id, detail = null) {
 		this.contractId = id || null;
+		this.realizationAddendum = null;
 		$("#realizationItemsButton, #realizationSubmit").prop("disabled", true).addClass("disabled");
 		if (!id) {
 			$("#realizationPrevious").val("Rp 0");
@@ -484,6 +485,9 @@ class KontrakModule extends BaseCrudModule {
 		const contract = this.realizationContracts.find((x) => Number(x.id) === id);
 		$("#realizationPrevious").val(this.money(contract?.realisasi || 0));
 		window.Ajax.request({ url: `/kontrak/realization-items?contract_id=${id}`, method: "GET", success: (r) => {
+			if (this.contractId !== id) return;
+			this.realizationAddendum = r.data?.addendum_berlaku
+				? {document:r.data.addendum_berlaku, rows:r.data.rab_berlaku || []} : null;
 			this.realizationItems = (r.data?.items || []).map((x) => ({ ...x, jumlah_sekarang: 0, nilai_lra_sekarang: 0, progress_fisik: 0 }));
 			if(detail){const chosen=new Map((detail.items||[]).map(x=>[`${x.tahap}:${x.anggaran_id}`,x]));this.realizationItems.forEach(x=>{const old=chosen.get(`${x.tahap}:${x.anggaran_id}`);if(old){x.realisasi=Math.max(0,Number(x.realisasi||0)-Number(old.jumlah||0));x.jumlah_sekarang=Number(old.jumlah||0);x.nilai_lra_sekarang=Number(old.nilai_lra||0);x.progress_fisik=Number(old.progress_fisik||0);}});}
 			const current = Number(r.data?.contract?.nilai_kontrak || contract?.nilai_kontrak || 0);
@@ -505,10 +509,19 @@ class KontrakModule extends BaseCrudModule {
 	ensureRealizationModal() {
 		if ($("#realizationItemsModal").length) return;
 		$("body").append(`<div class="ui large modal" id="realizationItemsModal"><i class="close icon"></i><div class="header"><i class="list alternate outline icon"></i> Uraian Realisasi per Kontrak</div><div class="content"><div class="ui info message">Pisahkan progres kontrak dari nilai belanja kas yang diakui LRA. Untuk LS/uang muka kontrak/UP/TU, isi nilai LRA per rekening berdasarkan SP2D atau SPJ yang sah; progres dan GU harus bernilai nol.</div><div class="table-wrapper realization-items-table-wrapper"><table class="ui compact celled striped table"><thead><tr><th>DPA/DPPA</th><th>Anggaran</th><th>Nilai Kontrak</th><th>Realisasi Sekarang</th><th data-lra-column>Belanja LRA Sekarang</th><th>Realisasi</th><th>% Keuangan</th><th>% Fisik</th><th>Aksi</th></tr></thead><tbody id="realizationItemsBody"></tbody><tfoot><tr><th colspan="3" class="right aligned">Total</th><th id="realizationItemsTotal" class="right aligned">Rp 0</th><th data-lra-column id="realizationItemsLraTotal" class="right aligned">Rp 0</th><th colspan="4"></th></tr></tfoot></table></div></div><div class="actions"><button type="button" class="ui deny button">Tutup</button><button class="ui violet button" data-realization-items-done><i class="check icon"></i>Selesai</button></div></div>`);
+		$("#realizationItemsModal .content").prepend('<div id="realizationCurrentRab"></div>');
 		$(document).off("click.realizationItemsDone", "[data-realization-items-done]").on("click.realizationItemsDone", "[data-realization-items-done]", () => { this.syncRealizationTotal(); $("#realizationItemsModal").modal("hide"); });
 	}
 
 	renderRealizationItems() {
+		const active = this.realizationAddendum;
+		$("#realizationCurrentRab").html(active ? `<details class="ui segment">
+			<summary>RAB berlaku · ${this.esc(active.document.nomor)}</summary><div class="table-wrapper">
+			<table class="ui compact celled table"><thead><tr><th>Uraian</th><th>Volume</th><th>Harga satuan</th><th>Jumlah</th></tr></thead>
+			<tbody>${active.rows.map(item => `<tr><td>${this.esc(item.uraian)}</td>
+			<td>${this.esc(item.vol_negoisasi)} ${this.esc(item.satuan)}</td>
+			<td>${this.money(item.harga_sat_negoisasi)}</td><td>${this.money(item.jumlah_negoisasi)}</td></tr>`).join("")}</tbody></table>
+			</div></details>` : "");
 		const needsLra = ["LS", "UANG_MUKA_KONTRAK", "UP", "TU"].includes($("#realizationTransactionType").val());
 		$("#realizationItemsBody").html(this.realizationItems.map((x, i) => `<tr><td><span class="ui tiny ${x.tahap === "dppa" ? "orange" : "blue"} label">${this.esc(x.tahap.toUpperCase())}</span><br><small>${this.esc(x.kd_sub_keg)}</small></td><td><b>${this.esc(x.kd_akun)}</b><br>${this.esc(x.uraian)}<br><small>${this.money(x.pagu)}</small></td><td class="right aligned">${this.money(x.nilai_kontrak)}</td><td><input class="ui input" type="number" min="0" max="${Math.max(0, Number(x.nilai_kontrak) - Number(x.realisasi || 0))}" step="any" inputmode="decimal" data-realization-amount="${i}" value="${Number(x.jumlah_sekarang || 0)}"></td><td data-lra-column>${needsLra ? `<input class="ui input" type="number" min="0" step="0.01" inputmode="decimal" data-realization-lra-amount="${i}" value="${Number(x.nilai_lra_sekarang || 0)}">` : ""}</td><td class="right aligned">${this.money(x.realisasi)}</td><td class="right aligned" data-realization-percent="${i}">${Number(x.persen_keuangan || 0).toFixed(2)}%</td><td><input class="ui input" type="number" min="0" max="100" step="0.01" data-realization-physical="${i}" value="${Number(x.progress_fisik || 0)}"></td><td><button type="button" class="ui mini basic teal button" data-realization-detail="${i}"><i class="info circle icon"></i>Detail</button></td></tr>`).join(""));
 		$("[data-lra-column]").toggle(needsLra);
@@ -752,8 +765,10 @@ class KontrakModule extends BaseCrudModule {
 			rab = d.rab || [],
 			weeks = d.schedule || [],
 			curve = d.curve || [];
-        const stage=this.rabStage||'negoisasi',stageName={hps:'HPS',penawaran:'Penawaran',negoisasi:'Negosiasi'}[stage],totals=d.rab_totals?.stages||{};
-		const rabRows = (rab.length ? rab : [{}])
+        const stage=this.rabStage||'negoisasi',totals=d.rab_totals?.stages||{};
+        const stageLabels = {hps:"HPS",penawaran:"Penawaran",negoisasi:d.addendum_berlaku ? "RAB Berlaku" : "Negosiasi"};
+        const stageRab = stage === "negoisasi" ? rab : (d.rab_awal || rab);
+		const rabRows = (stageRab.length || d.addendum_berlaku ? stageRab : [{}])
 			.map(
 				(x, i) => x.type==="KETERANGAN"?this.rabNoteRow(x):
 					`<tr><td><input type="hidden" value="${x.id || ""}" data-rab="id"><input value="${this.esc(x.nomor || i + 1)}" data-rab="nomor" required></td><td><textarea rows="2" data-rab="uraian" aria-label="Uraian pekerjaan" required>${this.esc(x.uraian || "")}</textarea></td><td><input value="${this.esc(x.satuan || "")}" data-rab="satuan" required></td><td><input type="number" min="0.000000000001" step="any" value="${Number(x[`vol_${stage}`] ?? 0)}" data-rab="volume" required></td><td><input type="number" min="0.01" step="any" value="${Number(x[`harga_sat_${stage}`] ?? 0)}" data-rab="harga_satuan" required></td><td><input type="number" min="0" max="100" step="any" value="${Number(x.pajak || 0)}" data-rab="pajak" aria-label="Pajak persen"></td><td data-rab-total>${this.money(x[`jumlah_${stage}`])}</td><td data-rab-weight>${Number(x.bobot || 0).toFixed(2)}%</td></tr>`,
@@ -793,17 +808,43 @@ class KontrakModule extends BaseCrudModule {
 			.join("");
 		const docCards = this.uploadedDocumentCards(d.documents || [], d.can_manage_documents !== false);
 		$("#contractDeliveryContent")
-			.html(`<div class="contract-delivery-heading"><div><h3 class="ui header"><i class="tasks teal icon"></i><div class="content">RAB, Time Schedule & Kurva S<div class="sub header">${this.esc(d.contract?.nomor_kontrak || "")} · ${this.esc(d.contract?.uraian_kontrak || "")}</div></div></h3></div><button type="button" class="ui basic button" id="contractPrintSettings"><i class="print icon"></i>Pengaturan Cetak</button></div><div class="ui four item stackable menu contract-section-tabs"><a class="${activeTab === "rab" ? "active " : ""}blue item" data-tab="rab"><i class="calculator icon"></i>RAB</a><a class="${activeTab === "schedule" ? "active " : ""}teal item" data-tab="schedule"><i class="calendar alternate icon"></i>Jadwal & Kurva S</a><a class="${activeTab === "documents" ? "active " : ""}orange item" data-tab="documents"><i class="folder open icon"></i>Dokumen Terkait</a></div>
+			.html(`<div class="contract-delivery-heading"><div><h3 class="ui header"><i class="tasks teal icon"></i><div class="content">RAB, Time Schedule & Kurva S<div class="sub header">${this.esc(d.contract?.nomor_kontrak || "")} · ${this.esc(d.contract?.uraian_kontrak || "")}</div></div></h3></div><button type="button" class="ui basic button" id="contractPrintSettings"><i class="print icon"></i>Pengaturan Cetak</button></div><div class="ui five item stackable menu contract-section-tabs"><a class="${activeTab === "rab" ? "active " : ""}blue item" data-tab="rab"><i class="calculator icon"></i>RAB</a><a class="${activeTab === "schedule" ? "active " : ""}teal item" data-tab="schedule"><i class="calendar alternate icon"></i>Jadwal & Kurva S</a><a class="${activeTab === "documents" ? "active " : ""}orange item" data-tab="documents"><i class="folder open icon"></i>Dokumen Terkait</a></div>
 			<div class="ui bottom attached ${activeTab === "rab" ? "active " : ""}tab segment" data-tab="rab"><div class="ui secondary menu contract-rab-toolbar"><div class="item"><button type="button" class="ui basic button" data-rab-settings><i class="sliders horizontal icon"></i>Pembulatan</button></div><div class="item"><button type="button" class="ui basic button" data-rab-import-settings><i class="upload icon"></i>Impor RAB</button></div><div class="right menu"><div class="item"><button type="button" class="ui primary button" data-offer-settings><i class="print icon"></i>Cetak Penawaran</button></div></div></div><form class="ui form" id="contractRabForm"><div class="ui three item menu">${['hps','penawaran','negoisasi'].map(k=>`<a class="${stage===k?'active ':''}item" data-rab-stage="${k}">${{hps:'HPS',penawaran:'Penawaran',negoisasi:'Negosiasi'}[k]}<br>${this.money(totals[k]?.total||0)}</a>`).join('')}</div><div class="ui positive message">${d.contract?.nilai_kontrak==null?"Nilai kontrak belum ditetapkan. Total RAB estimasi "+this.money(rab.reduce((sum,x)=>sum+Number(x.jumlah_negoisasi||0),0)):"Nilai kontrak "+this.money(d.contract.nilai_kontrak)}. Jumlah RAB sudah termasuk pajak; bobot dihitung dari setiap item terhadap total RAB.</div><div class="table-wrapper"><table class="ui compact celled table delivery-table contract-rab-table"><colgroup><col style="width:6%"><col style="width:34%"><col style="width:6%"><col style="width:9%"><col style="width:17%"><col style="width:6%"><col style="width:15%"><col style="width:7%"></colgroup><thead><tr><th>No</th><th>Uraian</th><th>Satuan</th><th>Volume</th><th>Harga Satuan Sebelum Pajak</th><th>Pajak %</th><th>Jumlah Termasuk Pajak</th><th>Bobot</th></tr></thead><tbody id="rabRows">${rabRows}</tbody></table></div><div class="ui buttons"><button type="button" class="ui button" data-delivery-action="add-rab"><i class="plus icon"></i>Tambah Baris</button><button type="button" class="ui button" data-delivery-action="add-rab-note"><i class="heading icon"></i>Tambah Keterangan</button><button type="button" class="ui primary button" data-delivery-action="save-rab"><i class="save icon"></i>Simpan RAB</button></div></form></div>
 			<div class="ui bottom attached ${activeTab === "schedule" ? "active " : ""}tab segment" data-tab="schedule"><form class="ui form" id="contractScheduleForm"><div class="ui info message"><div class="header">Jadwal disusun per item RAB</div><p>Rencana dan realisasi setiap item dicatat per minggu/periode. Kurva S kontrak dihitung dari bobot item RAB × progres kumulatif item.</p></div><div class="s-chart">${bars || '<div class="ui message">Belum ada Kurva S tersimpan.</div>'}</div>${scheduleGroups || '<div class="ui warning message">Simpan RAB terlebih dahulu agar Time Schedule dapat dibuat per item RAB.</div>'}<button type="button" class="ui teal button" data-delivery-action="save-schedule" ${rab.length ? "" : "disabled"}><i class="save icon"></i>Simpan Time Schedule</button></form></div>
 			<div class="ui bottom attached ${activeTab === "documents" ? "active " : ""}tab segment" data-tab="documents"><div class="ui info message">Dokumen kontrak disusun per kontrak dan jenis dokumen: Kontrak, SPK, SPMK, SSKK, SSUK, RAB, Jadwal, Kurva S, gambar, BAST, PHO/FHO, adendum, jaminan, dan laporan.</div>${d.can_manage_documents !== false ? this.documentUploadForm() : ""}${docCards}</div>`);
 		$("#contractDeliveryContent .contract-section-tabs").append(`<a class="${activeTab === "procurement" ? "active " : ""}violet item" data-tab="procurement"><i class="file signature icon"></i>Dokumen Pengadaan</a>`);
 		$("#contractDeliveryContent").append(`<div class="ui bottom attached ${activeTab === "procurement" ? "active " : ""}tab segment" data-tab="procurement"><div id="procurementDocumentContent"><div class="ui active centered inline loader"></div></div></div>`);
-		$("#contractDeliveryContent .contract-section-tabs > .item").tab({onVisible:()=>this.resizeRabDescriptions()});
+		const delivery = $("#contractDeliveryContent");
+		delivery.find(".contract-section-tabs").append(`<a class="${activeTab === "addendum" ? "active " : ""}green item" data-tab="addendum"><i class="copy outline icon"></i>Addendum</a>`);
+		delivery.append(`<div class="ui bottom attached ${activeTab === "addendum" ? "active " : ""}tab segment" data-tab="addendum"><div data-contract-addendum></div></div>`);
+		const addendum = new ContractAddendumPanel(delivery.find("[data-contract-addendum]")[0], this.contractId,
+			() => {
+				if (delivery.find("[data-contract-addendum]")[0] === addendum.root && addendum.root.isConnected) {
+					this.openDelivery(addendum.contractId,"addendum");
+				}
+			});
+		delivery.find(".contract-section-tabs > .item").tab({onVisible:tab => {
+			this.resizeRabDescriptions();
+			if (tab === "addendum" && !addendum.loaded) addendum.load();
+		}});
+		delivery.find(".contract-section-tabs > [data-tab=addendum]").on("click", () => {
+			if (!addendum.loaded) addendum.load();
+		});
+		if (activeTab === "addendum") addendum.load();
 		this.resizeRabDescriptions();
 		$("#contractDocumentForm .ui.dropdown").dropdown();
 		this.initContractCalendars($("#contractDeliveryContent"));
         if(d.can_manage_documents===false){$("#contractRabForm, #contractScheduleForm").find(":input").prop("disabled",true);$('[data-delivery-action="import"],#contractPrintSettings').prop("disabled",true).addClass("disabled");}
+		const rabActions = $('[data-delivery-action="import"],[data-rab-settings],[data-rab-import-settings]');
+		if (d.addendum_mengunci_rab || d.addendum_berlaku) {
+			$("#contractRabForm").find(":input").prop("disabled",true);
+			rabActions.prop("disabled",true).addClass("disabled");
+			delivery.find("#contractRabForm").prepend(`<div class="ui info message">${d.addendum_berlaku
+				? `Nilai dan RAB berlaku dari ${this.esc(d.addendum_berlaku.nomor)}. Gunakan tab Addendum untuk revisi berikutnya.`
+				: "Draf addendum aktif. Kelola perubahan RAB melalui tab Addendum."}</div>`);
+		} else if (d.can_manage_documents !== false) {
+			rabActions.prop("disabled",false).removeClass("disabled");
+		}
 		if (activeTab === "documents") $("#contractDeliveryContent .menu .item[data-tab=documents]").trigger("click");
 
 		this.loadProcurementDocuments();

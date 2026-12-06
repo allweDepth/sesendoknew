@@ -530,6 +530,7 @@
   <script src="/assets/js/modules/base-crud-module.js"></script>
 
   <!-- ================= APP CORE ================= -->
+  <script src="<?= asset_url('/assets/js/modules/contract-addendum.js') ?>"></script>
   <script src="<?= asset_url('/assets/js/app.js') ?>"></script> <!-- SETELAH semua dependency -->
 
   <script src="<?= asset_url('/assets/vendor/leaflet/leaflet.js') ?>"></script>

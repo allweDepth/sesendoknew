@@ -25,7 +25,7 @@ final class SwakelolaAutoFillService
             'tanggal_akta'=>$this->date($c['tgl_akta_pendirian']??''),
             'nama_kegiatan'=>$c['nama_sub_keg']??$c['uraian_kontrak']??''];
         $id=(int)$c['id'];
-        $this->rab=$db->query('SELECT * FROM rab_paket_neo WHERE kontrak_id=? AND is_deleted=0 ORDER BY COALESCE(NULLIF(urutan,0),id),id',[$id])->fetchAll();
+        $this->rab=$db->query('SELECT * FROM rab_paket_neo WHERE kontrak_id=? AND is_deleted=0 AND khusus_addendum=0 ORDER BY COALESCE(NULLIF(urutan,0),id),id',[$id])->fetchAll();
         $this->schedule=$db->query('SELECT * FROM kontrak_jadwal_neo WHERE kontrak_id=? AND is_deleted=0 ORDER BY minggu_ke,id',[$id])->fetchAll();
         $kop=$db->query('SELECT * FROM kop_surat_neo WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND aktif=1 AND is_deleted=0 ORDER BY id DESC LIMIT 1',[$c['kd_wilayah'],$c['kd_opd'],$c['tahun']])->fetch()?:[];
         $this->values['alamat_opd']=$kop['alamat']??$this->values['alamat_opd'];
