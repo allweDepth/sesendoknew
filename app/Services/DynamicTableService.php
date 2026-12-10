@@ -181,10 +181,11 @@ PERUBAHAN:
       if ($req && isset($this->profiles[$req]) && in_array($tbl, ['pejabat_tahunan', 'pejabat_tahunan_kelola', 'penugasan_subkegiatan'], true)) {
         throw new InvalidArgumentException('Profil Pejabat Tahunan dan penugasan tidak dapat menggunakan tabel pengganti.');
       }
-      if ($req && $tbl !== 'mapping' && isset($this->profiles[$req])) {
-        $reqProfile = $this->profiles[$req];
-        $table = $reqProfile['table'];
-        $request['_req_profile'] = $reqProfile;
+      if ($req === 'group_sub_kegiatan' && in_array($table, BudgetDetailAccess::TABLES, true)) {
+        $table = $this->profiles['group_sub_kegiatan']['table'];
+      } elseif ($req && $tbl !== 'mapping' && isset($this->profiles[$req])
+          && $this->profiles[$req]['table'] !== $table) {
+        throw new InvalidArgumentException('Pilihan data tidak tersedia untuk profil ini.');
       }
 
       return $this->executeAction($action, $tbl, $table, $profile, $request);
@@ -1535,6 +1536,12 @@ IGNORE SYSTEM FIELD
     $this->applyChangeDocumentRules($table, $oldData, $filtered);
     $filtered = $this->normalizeReferenceComponents($table, $filtered);
     $filtered = $this->normalizeSakipMetrics($table, $filtered);
+    if ($table === 'kontrak_neo' && !array_key_exists('jenis_kontrak', $request)
+        && ($filtered['cara_pengadaan'] !== $oldData['cara_pengadaan']
+            || $filtered['jenis_pengadaan'] !== $oldData['jenis_pengadaan'])
+        && !isset(ProcurementContractTypeService::options($filtered)[$filtered['jenis_kontrak'] ?? ''])) {
+      unset($filtered['jenis_kontrak']);
+    }
     $filtered = $this->normalizeContractProcurement($table, $filtered);
     if ($table === 'pejabat_tahunan_neo') $filtered = $this->normalizeAnnualOfficial($filtered);
     $filtered = AsnHistoryService::normalize($this->db, $table, $filtered, $oldData, $this->user);
@@ -2418,8 +2425,7 @@ HANYA PERIODE AKTIF DI-CACHE
   private function applyUserScope(string $table): array
   {
     $role = $this->user['type_user'] ?? 'viewer';
-    $personnelTables = ['db_asn_pemda_neo', 'riwayat_jabatan_neo', 'riwayat_pangkat_neo', 'cuti_pegawai_neo', 'sk_pegawai_neo', 'absensi_pegawai_neo', 'dokumen_pegawai_neo'];
-    $isPersonnelTable = in_array($table, $personnelTables, true);
+    $isPersonnelTable = in_array($table, OpdMenuAccess::PERSONNEL_TABLES, true);
 
     if ($role === 'super_admin' && empty($this->user['scope_selected'])) {
       return [[], []];
@@ -3946,8 +3952,7 @@ LIMIT 1",
     $params = [];
 
     $role = $this->user['type_user'] ?? 'viewer';
-    $personnelTables = ['db_asn_pemda_neo', 'riwayat_jabatan_neo', 'riwayat_pangkat_neo', 'cuti_pegawai_neo', 'sk_pegawai_neo', 'absensi_pegawai_neo', 'dokumen_pegawai_neo'];
-    $isPersonnelTable = in_array($table, $personnelTables, true);
+    $isPersonnelTable = in_array($table, OpdMenuAccess::PERSONNEL_TABLES, true);
 
     if ($role !== 'super_admin' || !empty($this->user['scope_selected'])) {
 

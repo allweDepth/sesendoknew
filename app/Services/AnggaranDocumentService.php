@@ -276,26 +276,70 @@ class AnggaranDocumentService
         $values=[];for($month=1;$month<=12;$month++){$value=(float)($months[$month]??$months[(string)$month]??0);if($value<0)throw new InvalidArgumentException('Nilai bulanan tidak boleh negatif');$values[$month]=$value;}if(array_sum($values)>$target['pagu']+0.01)throw new InvalidArgumentException('Total pembagian bulanan melebihi pagu rekening Rp '.number_format($target['pagu'],0,',','.'));
         $this->db->begin();try{$this->assertMonthlyWrite($logical,$subCode,true);foreach($values as $month=>$value)$this->db->query('INSERT INTO rencana_rekening_anggaran_neo(dokumen,kd_wilayah,kd_opd,tahun,kd_sub_keg,kd_akun,jenis,bulan,nilai,username_insert,is_deleted) VALUES(?,?,?,?,?,?,?,?,?,?,0) ON DUPLICATE KEY UPDATE nilai=VALUES(nilai),tgl_update=NOW(),username_update=VALUES(username_insert),is_deleted=0',[$logical,$this->user['kd_wilayah'],$this->user['kd_opd'],$this->user['tahun'],$subCode,$account,$kind,$month,$value,$this->user['username']??'system']);$this->db->commit();}catch(Throwable $e){$this->db->rollback();throw$e;}return$this->accountMonthlyRows($logical,$subCode);
     }
-    public function setApproval(string $logical,string $subCode,bool $approved,string $scenario='KUNCI'):array
+    public function setApproval(string $logical, string $subCode, bool $approved, string $scenario = 'KUNCI'): array
     {
-        $role=$this->user['type_user']??'viewer';
-        if(!in_array($role,['super_admin','admin_wilayah','tapd','kepala_opd','pa_kpa'],true))throw new RuntimeException('Role tidak memiliki kewenangan persetujuan dokumen');
+        $role = $this->user['type_user'] ?? 'viewer';
+        $regional = in_array($role, ['super_admin','admin_wilayah','tapd'], true);
+        if (!$regional && !in_array($role, ['kepala_opd','pa_kpa'], true)) {
+            throw new RuntimeException('Role tidak memiliki kewenangan persetujuan dokumen');
+        }
         BudgetScheduleService::assertOpen($this->db, $this->user, $logical);
-        if(in_array($logical,['rkpd','rkpd_p'],true)&&!in_array($role,['super_admin','admin_wilayah','tapd'],true))throw new RuntimeException('Validasi pagu RKPD merupakan kewenangan TAPD');
-        if(in_array($role,['super_admin','admin_wilayah','tapd'],true)&&(($this->user['kd_opd']??'0')==='0'))throw new RuntimeException('Pilih satu OPD terlebih dahulu sebelum memberikan persetujuan');
-        $subCode=trim($subCode);if($subCode==='')throw new InvalidArgumentException('Sub kegiatan wajib dipilih');
-        $table=$this->table($logical);[$scope,$params]=$this->scope('a');$params[]=$subCode;
-        $found=$this->db->query("SELECT COUNT(*) jumlah FROM `$table` a WHERE $scope AND a.kd_sub_keg=?",$params)->fetch();
-        if((int)($found['jumlah']??0)<1)throw new RuntimeException('Sub kegiatan tidak ditemukan dalam lingkup pengguna');
-        $scenario=strtoupper($scenario);if(!$approved)$scenario='BUKA';
-        $allowed=['BUKA','KUNCI','KUNCI_SALIN','KUNCI_GANTI_TUJUAN'];if(!in_array($scenario,$allowed,true))throw new InvalidArgumentException('Skenario persetujuan tidak valid');
-        if(in_array($scenario,['KUNCI_SALIN','KUNCI_GANTI_TUJUAN'],true)&&!in_array($role,['super_admin','admin_wilayah','tapd'],true))throw new RuntimeException('Salin otomatis ke tahap berikutnya hanya menjadi kewenangan TAPD');
-        $this->db->query("UPDATE `$table` a SET setujui=?,kunci=?,tgl_update=?,username_update=? WHERE $scope AND a.kd_sub_keg=?",[$approved?1:0,$approved?1:0,date('Y-m-d H:i:s'),$this->user['username']??'system',...$params]);
-        $copy=null;$next=['renja'=>'rka','rka'=>'dpa','dpa'=>'renja_p','renja_p'=>'rka_p','rka_p'=>'dppa'][$logical]??null;
-        try{if($approved&&$scenario!=='KUNCI'&&$next){require_once __DIR__.'/AnggaranCopyService.php';$copy=(new AnggaranCopyService($this->user))->copy($logical,$next,(int)$this->user['tahun'],null,$subCode,$scenario==='KUNCI_GANTI_TUJUAN');}}
-        catch(Throwable $e){$this->db->query("UPDATE `$table` a SET setujui=0,kunci=0,tgl_update=?,username_update=? WHERE $scope AND a.kd_sub_keg=?",[date('Y-m-d H:i:s'),$this->user['username']??'system',...$params]);throw$e;}
-        $this->db->insert('anggaran_approval_log_neo',['kd_wilayah'=>$this->user['kd_wilayah'],'kd_opd'=>$this->user['kd_opd'],'tahun'=>$this->user['tahun'],'dokumen'=>$logical,'kd_sub_keg'=>$subCode,'aksi'=>$scenario,'dokumen_tujuan'=>$next,'jumlah_sumber'=>(int)($found['jumlah']??0),'jumlah_baru'=>(int)($copy['copied']??0),'jumlah_diperbarui'=>(int)($copy['updated']??0),'jumlah_dihapus'=>(int)($copy['removed']??0),'username'=>$this->user['username']??'system']);
-        return ['kd_sub_keg'=>$subCode,'setujui'=>$approved?1:0,'kunci'=>$approved?1:0,'scenario'=>$scenario,'next'=>$next,'copy'=>$copy];
+        if (!$regional && in_array($logical, ['rkpd','rkpd_p'], true)) {
+            throw new RuntimeException('Validasi pagu RKPD merupakan kewenangan TAPD');
+        }
+        if ($regional && empty($this->user['kd_opd'])) {
+            throw new RuntimeException('Pilih satu OPD terlebih dahulu sebelum memberikan persetujuan');
+        }
+        $subCode = trim($subCode);
+        if ($subCode === '') throw new InvalidArgumentException('Sub kegiatan wajib dipilih');
+        $scenario = $approved ? strtoupper($scenario) : 'BUKA';
+        if ($approved && !in_array($scenario, ['KUNCI','KUNCI_SALIN','KUNCI_GANTI_TUJUAN'], true)) {
+            throw new InvalidArgumentException('Skenario persetujuan tidak valid');
+        }
+        $copyRequested = in_array($scenario, ['KUNCI_SALIN','KUNCI_GANTI_TUJUAN'], true);
+        if ($copyRequested && !$regional) {
+            throw new RuntimeException('Salin otomatis ke tahap berikutnya hanya menjadi kewenangan TAPD');
+        }
+        $next = ['renja'=>'rka','rka'=>'dpa','dpa'=>'renja_p','renja_p'=>'rka_p','rka_p'=>'dppa'][$logical] ?? null;
+        if ($copyRequested && !$next) throw new InvalidArgumentException('Dokumen ini tidak memiliki tahap penyalinan berikutnya.');
+
+        $table = $this->table($logical);
+        [$scope, $params] = $this->scope('a');
+        $params[] = $subCode;
+        $where = "$scope AND a.kd_sub_keg=?";
+        $lock = (int)$approved;
+        $actor = $this->user['username'] ?? 'system';
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->begin();
+        try {
+            $rows = $this->db->query("SELECT a.id FROM `$table` a WHERE $where FOR UPDATE", $params)->fetchAll(PDO::FETCH_COLUMN);
+            if (!$rows) throw new RuntimeException('Sub kegiatan tidak ditemukan dalam lingkup pengguna');
+
+            $this->db->query(
+                "UPDATE `$table` a SET setujui=?,kunci=?,tgl_update=?,username_update=? WHERE $where",
+                [$lock, $lock, date('Y-m-d H:i:s'), $actor, ...$params]
+            );
+            $copy = null;
+            if ($copyRequested) {
+                require_once __DIR__ . '/AnggaranCopyService.php';
+                $copy = (new AnggaranCopyService($this->user))->copy(
+                    $logical, $next, (int)$this->user['tahun'], null, $subCode, $scenario === 'KUNCI_GANTI_TUJUAN'
+                );
+            }
+            $this->db->insert('anggaran_approval_log_neo', [
+                'kd_wilayah' => $this->user['kd_wilayah'], 'kd_opd' => $this->user['kd_opd'],
+                'tahun' => $this->user['tahun'], 'dokumen' => $logical, 'kd_sub_keg' => $subCode,
+                'aksi' => $scenario, 'dokumen_tujuan' => $next, 'jumlah_sumber' => count($rows),
+                'jumlah_baru' => $copy['copied'] ?? 0, 'jumlah_diperbarui' => $copy['updated'] ?? 0,
+                'jumlah_dihapus' => $copy['removed'] ?? 0, 'username' => $actor,
+            ]);
+            if ($ownsTransaction) $this->db->commit();
+        } catch (Throwable $error) {
+            if ($ownsTransaction) $this->db->rollback();
+            throw $error;
+        }
+        return ['kd_sub_keg' => $subCode, 'setujui' => $lock, 'kunci' => $lock,
+            'scenario' => $scenario, 'next' => $next, 'copy' => $copy];
     }
     public function activeTapd(?string $date=null):array
     {

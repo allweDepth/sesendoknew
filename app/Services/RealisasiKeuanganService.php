@@ -10,7 +10,7 @@ final class RealisasiKeuanganService
   private array $user;
 
   private const TYPES = ['PROGRES', 'LS', 'UANG_MUKA_KONTRAK', 'UP', 'TU', 'GU'];
-  private const REVIEW_ROLES = ['super_admin', 'admin_wilayah', 'admin_opd', 'kepala_opd', 'pa_kpa', 'bendahara'];
+  public const REVIEW_ROLES = ['super_admin', 'admin_wilayah', 'admin_opd', 'kepala_opd', 'pa_kpa', 'ppk_skpd', 'bendahara'];
 
   public function __construct(array $user)
   {

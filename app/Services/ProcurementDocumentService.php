@@ -10,6 +10,7 @@ require_once __DIR__.'/ProcurementFixedPdfService.php';
 require_once __DIR__.'/ProcurementReferenceTermsService.php';
 require_once __DIR__.'/SwakelolaDocumentService.php';
 require_once __DIR__.'/SwakelolaAutoFillService.php';
+require_once __DIR__.'/SwakelolaCorrespondenceService.php';
 require_once __DIR__.'/ContractOfficialService.php';
 require_once __DIR__.'/ContractPrintSettingsService.php';
 require_once __DIR__.'/ProcurementProcessService.php';
@@ -156,7 +157,12 @@ final class ProcurementDocumentService
         $code=strtoupper((string)$m['kode']);$extra=[];$process=ProcurementProcessService::documentValue($c,$code);
         if(SwakelolaDocumentService::supports($code)){
             $auto=new SwakelolaAutoFillService($this->db,$c,$this->user,['nomor_dokumen'=>$process['nomor']??'','tanggal_dokumen'=>$process['tanggal']??'']);
-            foreach($sections as &$section){
+            $correspondence=SwakelolaCorrespondenceService::blocks($code,$c,$process);
+            foreach($sections as $i=>&$section){
+                if($i===0&&$correspondence!==null){
+                    $section['isi']=json_encode($correspondence,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+                    continue;
+                }
                 $defaults=SwakelolaDefaultService::blocks($this->db,$code,$section['kode_bagian']);
                 $blocks=$defaults??SwakelolaDocumentService::loadBlocks($this->db,'master_bagian_id',(int)$section['id'])??json_decode($section['isi'],true,512,JSON_THROW_ON_ERROR);
                 if($defaults===null)$blocks=SwakelolaTcpdfLayoutService::decorate($code,$blocks);
@@ -167,6 +173,7 @@ final class ProcurementDocumentService
             $extra=['judul'=>mb_substr($m['nama'].' — '.$c['uraian_kontrak'],0,255),'nomor_dokumen'=>$c['nomor_kontrak']??'',
                 'tanggal_dokumen'=>$c['tanggal_kontrak']?:date('Y-m-d'),
                 'data_isian'=>['rekanan_id'=>$c['rekanan_id'],'kontrak_id'=>$contractId,'otomatis'=>true,'data'=>$auto->data(),'data_belum_tersedia'=>$auto->missing()]];
+            if(!empty($process['tanggal']))$extra['data_isian']['jadwal_dokumen']=['sumber'=>'rencana'];
         }
         if(in_array($code,['SURAT_PERJANJIAN','SSKK','SSUK'],true)){
             $reference=ProcurementReferenceTermsService::rows($code,$c);
@@ -265,7 +272,7 @@ final class ProcurementDocumentService
             foreach($this->list($contractId)as$item){$d=$this->detail((int)$item['id']);$data=json_decode($d['data_isian']??'{}',true)?:[];if(SwakelolaDocumentService::supports($d['kode_dokumen']))$documents[]=['id'=>(int)$d['id'],'order'=>(int)($data['word_bundle_order']??1000)];}
             if(!$documents)throw new InvalidArgumentException('Belum ada dokumen Swakelola yang disimpan untuk paket ini.');
             usort($documents,fn($a,$b)=>[$a['order'],$a['id']]<=>[$b['order'],$b['id']]);
-            return SwakelolaTcpdfLayoutService::renderBundle(array_map(fn($d)=>$this->detail($d['id']),$documents),$c,$this->user,PageSetupService::current($this->user));
+            return SwakelolaTcpdfLayoutService::renderBundle(array_map(fn($d)=>$this->detail($d['id']),$documents),$c,$this->user,PageSetupService::current($this->user),includeSchedule:true);
         }
         if(($c['cara_pengadaan']??'')!=='PENYEDIA')throw new InvalidArgumentException('Cara pengadaan tidak mendukung bundel ini');
         $flow=ProcurementProcessService::flow($c);

@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__.'/PageSetupService.php';
+require_once __DIR__.'/ProcurementFixedPdfService.php';
 
 /** Editable Word layout metadata rendered directly by TCPDF, never a cached Word PDF. */
 final class SwakelolaTcpdfLayoutService
@@ -94,12 +95,26 @@ final class SwakelolaTcpdfLayoutService
     }
     private static function paragraph(array $b,float $widthMm=160,bool $signatureSpace=false,bool $inCell=false):string
     {
-        $f=self::fmt($b);$text=(string)$b['text'];if(trim($text)==='')return '<p style="font-size:'.($signatureSpace?max(8,min(12,(float)$f['size'])):6).'pt;line-height:'.($signatureSpace?max(1,min(1.5,(float)$f['line_height'])):1).'">&#160;</p>';$align=in_array($b['align']??'', ['left','right','center','justify'],true)?$b['align']:'left';
-        if($align==='justify'&&mb_strlen(trim($text))<70)$align='left';
-        $base='font-family:'.self::font($f['font']).';font-size:'.max(6,min(40,(float)$f['size'])).'pt;line-height:'.max(0.9,min(2.5,(float)$f['line_height'])).';text-align:'.$align.';';
+        $f=self::fmt($b);$text=(string)$b['text'];if(trim($text)==='')return '<p style="font-size:'.($signatureSpace?max(8,min(12,(float)$f['size'])):6).'pt;line-height:'.($signatureSpace?max(1,min(1.5,(float)$f['line_height'])):1).'">&#160;</p>';
+        $align=match($b['align']??'left'){'both','justify'=>'justify','center'=>'center','right'=>'right',default=>'left'};
         $prefix=$f['prefix']??'';$marker='';
         if($prefix!==''&&str_starts_with($text,$prefix)&&preg_match('/^(?:[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*[.)]?|\([A-Za-z0-9]+\)|[•●▪◦–-])\s*$/u',trim($prefix)))$marker=$prefix;
         elseif(preg_match('/^((?:[0-9]+(?:\.[0-9]+)*[.)]?|[a-zA-Z][.)]|[ivxlcdmIVXLCDM]+[.)]|\([a-zA-Z0-9]+\)|[•●▪◦])\s+)/u',$text,$m))$marker=$m[1];
+        if(!$inCell){
+            // Imported Word prose often carries the indent of an obsolete table or text box.
+            $f['left']=$marker===''?0:min(18,max(0,(float)$f['left']));
+            if(empty($b['letter_body']))$f['first']=min(0,(float)$f['first']);
+            $f['right']=0;
+            if(!in_array($align,['center','right'],true)&&!str_contains($text,"\n")&&
+                (mb_strlen(trim($text))>=75||preg_match('/[.!?]$/u',rtrim($text)))){
+                $align='justify';
+                $f['line_height']=max(1.16,(float)$f['line_height']);
+                $f['after']=max(5,(float)$f['after']);
+            }
+        }elseif($align==='justify'){
+            $align='left';
+        }
+        $base='font-family:'.self::font($f['font']).';font-size:'.max(6,min(40,(float)$f['size'])).'pt;line-height:'.max(0.9,min(2.5,(float)$f['line_height'])).';';
         $hanging=$marker!==''?max(14,-(float)$f['first'],mb_strlen(trim($marker))*max(3.5,(float)$f['size']*0.6)+(float)$f['size']*0.25):0;
         $left=max(0,(float)$f['left']+((float)$f['first']<0?(float)$f['first']:0));$right=max(0,(float)$f['right']);
         $widthPt=max(80,$widthMm/25.4*72);$limit=$widthPt*0.7;if($left+$right+$hanging>$limit){$left=0;$right=0;$hanging=min($hanging,25);}
@@ -112,12 +127,13 @@ final class SwakelolaTcpdfLayoutService
         }else $body=self::span($marker!==''?mb_substr($text,mb_strlen($marker)):$text,$f);
         // Short bold labels already live in their own grid column. Avoid a second,
         // nested four-column grid squeezing words such as "Pengadaan" in narrow cells.
-        if($inCell&&!empty($f['bold'])&&$marker!==''&&$widthMm<65)return '<p style="'.$base.'">'.self::span($text,$f).'</p>';
-        if($marker===''&&(float)$f['first']>0)$body='<p style="text-indent:'.min(110,(float)$f['first']).'pt;">'.$body.'</p>';
+        if($inCell&&!empty($f['bold'])&&$marker!==''&&$widthMm<65)return '<p align="'.$align.'" style="'.$base.'">'.self::span($text,$f).'</p>';
+        $indent=$marker===''&&(float)$f['first']>0?'text-indent:'.min(110,(float)$f['first']).'pt;':'';
+        $body='<p align="'.$align.'" style="'.$base.$indent.'">'.$body.'</p>';
         $gap=static function(float $pt):string{return $pt>0?'<tr><td colspan="4" style="font-size:'.$pt.'pt;line-height:1;">&#160;</td></tr>':'';};
         $html='<table border="0" cellpadding="0" cellspacing="0" width="100%" nested="true">'.$gap(min(24,max(0,(float)$f['before']))).'<tr>';
         $pct=static fn(float $pt)=>max(0.1,$pt/$widthPt*100);
-        $html.='<td width="'.$pct($left).'%"></td><td width="'.$pct($hanging).'%" style="'.$base.'text-align:left;">'.($marker!==''?self::span(trim($marker),$f):'').'</td>';
+        $html.='<td width="'.$pct($left).'%"></td><td width="'.$pct($hanging).'%" style="'.$base.'">'.($marker!==''?self::span(trim($marker),$f):'').'</td>';
         $bodyWidth=100-$pct($left)-$pct($hanging)-$pct($right);
         $html.='<td width="'.$bodyWidth.'%" style="'.$base.'">'.$body.'</td><td width="'.$pct($right).'%"></td></tr>'.$gap(min(24,max(0,(float)$f['after']))).'</table>';
         return$html;
@@ -143,6 +159,55 @@ final class SwakelolaTcpdfLayoutService
         $text=self::plain($cell['blocks']);
         return mb_strlen($text)<700&&preg_match('/pejabat pembuat komitmen|pimpinan pelaksana|ketua.*(?:lembaga|tim|pelaksana)|tim persiapan|tim pengawas/iu',$text);
     }
+
+    private static function letterMetadata(array $table):bool
+    {
+        $labels=[];
+        foreach($table['rows'] as $row){
+            if(isset($row[0],$row[1])&&trim(self::plain($row[1]['blocks']))===':'){
+                $labels[]=mb_strtolower(trim(self::plain($row[0]['blocks'])));
+            }
+        }
+        return in_array('nomor',$labels,true)&&(in_array('perihal',$labels,true)||in_array('hal',$labels,true));
+    }
+
+    private static function printingBlocks(array $blocks):array
+    {
+        return array_values(array_filter($blocks,static fn(array $block):bool =>
+            $block['type']!=='paragraph'||
+            !preg_match('/^\s*(?:[A-Z]\.\s*)?(?:RANCANGAN\s+[-–—]\s+\S|DRAFT?(?:\s*$|\s+[-–—]\s+\S)|(?:CONTOH\s*)+\s*$)/iu',$block['text'])
+        ));
+    }
+
+    private static function shortGrid(array $table):bool
+    {
+        $count=count($table['rows']);
+        return $count>=2&&$count<=4&&mb_strlen(self::plain([$table]))<=1050;
+    }
+
+    private static function normalizeRecipient(array $rows):array
+    {
+        $recipient=null;$looseLabel=false;
+        foreach($rows as $ri=>$row)foreach($row as $ci=>$cell)foreach($cell['blocks'] as $bi=>$block){
+            if($block['type']!=='paragraph')continue;
+            if(preg_match('/^\s*Kepada(?:\s|$)/iu',$block['text']))$recipient??=[$ri,$ci,$bi];
+            if(preg_match('/^\s*Yth\.?\s*$/iu',$block['text']))$looseLabel=[$ri,$ci,$bi];
+        }
+        if($recipient!==null&&$looseLabel!==false){
+            [$ri,$ci,$bi]=$recipient;
+            $b=&$rows[$ri][$ci]['blocks'][$bi];
+            $b['text']=preg_replace('/^\s*Kepada/iu','Yth.',$b['text']);
+            unset($b);
+            $rows[$ri][$ci]['blocks']=array_values(array_filter($rows[$ri][$ci]['blocks'],static fn(array $block):bool=>
+                $block['type']!=='paragraph'||trim($block['text'])!==''
+            ));
+            [$ri,$ci,$bi]=$looseLabel;
+            $rows[$ri][$ci]['blocks'][$bi]['text']='';
+        }
+        foreach($rows as $row)foreach($row as $cell)if(!empty($cell['word_cell']['vmerge']))return $rows;
+        return array_values(array_filter($rows,static fn(array $row):bool=>trim(self::plain([['type'=>'table','rows'=>[$row]]]))!==''));
+    }
+
     public static function html(array $blocks,array $context=[],bool $cell=false):string
     {
         $html='';$empty=0;$previousAfter=0;$last=count($blocks)-1;
@@ -157,12 +222,44 @@ final class SwakelolaTcpdfLayoutService
                 }
                 $f=self::fmt($b);$b['word_format']=array_replace($f,['before'=>max(0,(float)$f['before']-$previousAfter)]);$previousAfter=(float)$f['after'];$html.=self::paragraph($b,(float)($context['_content_width_mm']??160),!empty($context['_signature_space']),$cell);continue;
             }
-            $empty=0;$previousAfter=0;$widths=$b['column_widths']??[];$columns=max(array_map(fn($row)=>array_sum(array_column($row,'colspan')),$b['rows'])?:[1]);
+            $empty=0;$previousAfter=0;
+            if(($b['layout']??'')==='spk_signature'){
+                $columns=[];
+                foreach($b['rows'][0] as $cell){
+                    $parts=array_column($cell['blocks'],'text');
+                    $columns[]=[
+                        'heading'=>nl2br(self::escape($parts[0]??''),false),
+                        'name'=>$parts[1]??'',
+                        'details'=>implode('<br>',array_map([self::class,'escape'],array_slice($parts,2))),
+                    ];
+                }
+                $html.='<p style="font-size:9pt;">&#160;</p><div style="font-family:arial_tata_naskah;font-size:11pt;">'.
+                    ProcurementDocumentFormatService::signatureColumns($columns).'</div>';
+                continue;
+            }
+            $widths=$b['column_widths']??[];$columns=max(array_map(fn($row)=>array_sum(array_column($row,'colspan')),$b['rows'])?:[1]);
             if(count($widths)!==$columns||array_sum($widths)<=0)$widths=array_fill(0,$columns,100/$columns);
             $total=array_sum($widths);$widths=array_map(fn($v)=>max(0.2,(float)$v)/$total*100,$widths);
-            $table=$b['word_table']??[];$borderless=$b['borderless']??false;
+            $table=$b['word_table']??[];
+            $letterMetadata=self::letterMetadata($b);
+            $oneSignatureRow=count($b['rows'])===1||
+                (count($b['rows'])===2&&trim(self::plain([['type'=>'table','rows'=>[$b['rows'][1]]]]))==='');
+            $letterSignature=$oneSignatureRow&&self::signature($b)&&
+                !preg_match('/\b(?:no\.|kolom|tanda tangan)\b/iu',self::plain([$b]));
+            $presentationOnly=$letterMetadata||$letterSignature;
+            $borderless=($b['borderless']??false)||$presentationOnly;
+            if($letterMetadata)$b['rows']=self::normalizeRecipient($b['rows']);
+            if($letterSignature&&!$cell){
+                $html.='<p style="font-size:9pt;line-height:1;">&#160;</p>';
+                if($columns===1){
+                    $widths=[53,47];
+                    foreach($b['rows'] as &$row)array_unshift($row,['colspan'=>1,'blocks'=>[]]);
+                    unset($row);
+                }
+            }
             $style='border-collapse:collapse;';
-            $html.='<table cellpadding="'.($borderless?'0':'2').'" cellspacing="0" border="0" width="100%" style="'.$style.'"'.(self::signature($b)?' nobr="true"':'').'>';
+            $keepGrid=!$borderless&&self::shortGrid($b);
+            $html.='<table cellpadding="'.($borderless?'0':'2').'" cellspacing="0" border="0" width="100%" style="'.$style.'"'.(self::signature($b)||$keepGrid?' nobr="true"':'').'>';
             $active=[];$skip=[];$spans=[];
             foreach($b['rows']as$ri=>$row){$col=0;foreach($row as$ci=>$c){$n=(int)($c['colspan']??1);$merge=$c['word_cell']['vmerge']??null;
                 if($merge==='continue'&&isset($active[$col])){[$sr,$sc]=$active[$col];$spans[$sr][$sc]=($spans[$sr][$sc]??1)+1;$skip[$ri][$ci]=true;}elseif($merge==='restart')$active[$col]=[$ri,$ci];else unset($active[$col]);$col+=$n;}}
@@ -171,8 +268,7 @@ final class SwakelolaTcpdfLayoutService
                 foreach($row as$ci=>$c){$span=max(1,(int)($c['colspan']??1));$width=array_sum(array_slice($widths,$col,$span));$col+=$span;if(isset($skip[$ri][$ci]))continue;
                     $cs='vertical-align:'.(($c['word_cell']['valign']??'top')==='center'?'middle':($c['word_cell']['valign']??'top')).';';
                     $borders=($table['borders']??[]);$borders=array_replace($borders,$c['word_cell']['borders']??[]);
-                    foreach(['top','bottom','left','right']as$edge){$v=$borders[$edge]??($borderless?['style'=>'none']:['style'=>'single','size'=>0.5,'color'=>'000000']);if(!in_array($v['style'],['none','nil'],true))$cs.='border-'.$edge.':'.max(0.25,(float)($v['size']??0.5)).'pt solid #'.(preg_match('/^[0-9a-f]{6}$/i',$v['color']??'')?$v['color']:'000000').';';}
-                    $fill=$c['word_cell']['fill']??'';if(preg_match('/^[0-9a-f]{6}$/i',$fill))$cs.='background-color:#'.$fill.';';
+                    if(!$presentationOnly)foreach(['top','bottom','left','right']as$edge){$v=$borders[$edge]??($borderless?['style'=>'none']:['style'=>'single','size'=>0.5,'color'=>'000000']);if(!in_array($v['style'],['none','nil'],true))$cs.='border-'.$edge.':'.max(0.25,(float)($v['size']??0.5)).'pt solid #'.(preg_match('/^[0-9a-f]{6}$/i',$v['color']??'')?$v['color']:'000000').';';}
                     $html.='<td width="'.$width.'%" colspan="'.$span.'"'.(isset($spans[$ri][$ci])?' rowspan="'.$spans[$ri][$ci].'"':'').' style="'.$cs.'">'.self::html($c['blocks'],array_replace($context,['_content_width_mm'=>($context['_content_width_mm']??160)*$width/100,'_signature_space'=>self::signature($b)||self::signatureCell($c)]),true).'</td>';
                 }$html.='</tr>';
             }$html.='</table>';
@@ -235,11 +331,21 @@ final class SwakelolaTcpdfLayoutService
             if(!empty($blocks[$i]['official_letterhead'])){
                 OfficialLetterheadPdfService::draw($pdf,$context);$previousAfter=0;continue;
             }
+            if(!empty($blocks[$i]['organization_logo'])){
+                self::organizationLetterhead($pdf,$blocks[$i]);
+                $previousAfter=0;
+                continue;
+            }
             $heading=$blocks[$i];$hf=$heading['word_format']??[];
+            if(!empty($hf['page_break_before'])&&$pdf->GetY()>$pdf->getMargins()['top']+1){
+                $pdf->AddPage();
+                $previousAfter=0;
+            }
             if(self::keepWithNext($heading)){
                 $next=$i+1;while(isset($blocks[$next])&&$blocks[$next]['type']==='paragraph'&&trim($blocks[$next]['text'])==='')$next++;
                 if(isset($blocks[$next])&&$blocks[$next]['type']==='table'){
-                    $sample=$blocks[$next];$sample['rows']=array_slice($sample['rows'],0,2);
+                    $sample=$blocks[$next];
+                    if(!self::shortGrid($sample))$sample['rows']=array_slice($sample['rows'],0,2);
                     $probe=clone $pdf;$start=$probe->getPage();$y=$probe->GetY();
                     $probe->writeHTML('<table border="0" cellpadding="0" nobr="true"><tr><td>'.self::html([$heading,$sample],$context).'</td></tr></table>',true,false,true,false,'');
                     if($probe->getPage()>$start&&$y>$pdf->getMargins()['top']+1)$pdf->AddPage();unset($probe);
@@ -260,7 +366,8 @@ final class SwakelolaTcpdfLayoutService
                 $header=self::plain([['type'=>'table','rows'=>[$b['rows'][0]]]]);
                 if(mb_strlen($header)<240&&preg_match('/\b(?:No\.?|Unsur Evaluasi|Kriteria|Uraian|Volume|Jabatan|Nama|Tanggal)\b/iu',$header)){
                     // Probe the first two rows on a clone: never leave a grid header alone.
-                    $sample=$b;$sample['rows']=array_slice($b['rows'],0,2);
+                    $sample=$b;
+                    if(!self::shortGrid($sample))$sample['rows']=array_slice($b['rows'],0,2);
                     $probe=clone $pdf;$start=$probe->getPage();$y=$probe->GetY();
                     $probe->writeHTML(self::html([$sample],$context),true,false,true,false,'');
                     $m=$pdf->getMargins();
@@ -279,7 +386,8 @@ final class SwakelolaTcpdfLayoutService
                 }
                 if(count($group)>1)$i=$j-1;
             }
-            if($b['type']==='paragraph'&&preg_match('/demikian|dengan demikian/iu',$b['text'])){
+            $next=$blocks[$j]??null;
+            if($b['type']==='paragraph'&&(preg_match('/\bdemikian\b/iu',$b['text'])||($next&&self::signature($next)))){
                 while(isset($blocks[$j])){$next=$blocks[$j];
                     // Word may contain many empty spacer paragraphs before signatures.
                     // Scan past all of them without losing the closing/signature association.
@@ -306,22 +414,276 @@ final class SwakelolaTcpdfLayoutService
             $pdf->writeHTML($html,empty($context['_flow_grid_chunk']),false,true,false,'');
         }
     }
-    public static function renderBundle(array $documents,array $c,array $user,array $setup):string
+    private static function organizationLetterhead(TCPDF $pdf,array $block):void
+    {
+        $m=$pdf->getMargins();
+        $width=$pdf->getPageWidth()-$m['left']-$m['right'];
+        $y=$pdf->GetY();
+        $file=(string)$block['organization_logo'];
+        $path=preg_match('/^[a-z0-9-]+\.png$/D',$file)
+            ?OfficialLetterheadPdfService::imagePath('public/assets/img/swakelola/'.$file):null;
+        $logoWidth=$path?min(31,$width/4):0;
+        if($path)OfficialLetterheadPdfService::image($pdf,$path,$m['left'],$y,$logoWidth);
+        $textLeft=$m['left']+($logoWidth?$logoWidth+4:0);
+        $textWidth=$width-($textLeft-$m['left']);
+        [$name,$address]=array_pad(explode("\n",$block['text'],2),2,'');
+        $pdf->SetFont('arial_tata_naskah','B',13);
+        $pdf->MultiCell($textWidth,6,$name,0,'C',false,1,$textLeft,$y+1);
+        $pdf->SetFont('arial_tata_naskah','',9);
+        $pdf->MultiCell($textWidth,5,$address,0,'C',false,1,$textLeft);
+        $ruleY=max($pdf->GetY()+2,$y+18);
+        $pdf->SetLineWidth(.35);
+        $pdf->Line($m['left'],$ruleY,$m['left']+$width,$ruleY);
+        $pdf->SetXY($m['left'],$ruleY+5);
+        $pdf->SetFont('arial_tata_naskah','',11);
+    }
+
+    private static function scheduledDocument(array $document):array
+    {
+        $data=$document['data_isian']??[];
+        if(is_string($data))$data=json_decode($data,true)??[];
+        return $data['jadwal_dokumen']??[];
+    }
+
+    private static function standardParagraph(string $text,string $align='left',bool $bold=false,int $size=11):array
+    {
+        return ['type'=>'paragraph','text'=>$text,'align'=>$align,'style'=>$bold?['bold']:[],
+            'word_format'=>['font'=>'Arial','size'=>$size,'line_height'=>1.14,'after'=>4]];
+    }
+
+    private static function outerFrameContent(array $blocks):array
+    {
+        $flat=[];
+        foreach($blocks as $block){
+            if(self::flowContainer($block)&&empty($block['layout'])){
+                foreach($block['rows'] as $row)array_push($flat,...$row[0]['blocks']);
+            }else{
+                $flat[]=$block;
+            }
+        }
+        return $flat;
+    }
+
+    private static function standardizedSignature(array $block,array $contract):?array
+    {
+        if(!self::signature($block)||count($block['rows'][0])<2)return null;
+        $cells=[];
+        foreach($block['rows'][0] as $cell){
+            $parts=[];
+            foreach($cell['blocks'] as $b){
+                if($b['type']!=='paragraph')return null;
+                if(trim($b['text'])!=='')$parts[]=trim($b['text']);
+            }
+            if(!$parts)continue;
+            $identity=null;
+            foreach($parts as $index=>$line){
+                if(preg_match('/^(?:Pejabat Pembuat Komitmen|Pejabat Penandatangan Kontrak|(?:Tim|Ketua|Pimpinan) (?:Tim )?(?:Pelaksana|Persiapan|Pengawas))\b/iu',$line)){
+                    $identity=$index;
+                    break;
+                }
+            }
+            if($identity===null)return null;
+            $heading=implode("\n",array_slice($parts,0,$identity+1));
+            $name=$parts[$identity+1]??'';
+            $details=array_slice($parts,$identity+2);
+            if(preg_match('/Pejabat (?:Pembuat Komitmen|Penandatangan Kontrak)/iu',$parts[$identity])){
+                $name=$contract['nama_ppk_resmi']??$name;
+                $nip=trim((string)($contract['nip_ppk_resmi']??''));
+                $rank=trim((string)($contract['pangkat_ppk']??''));
+                if($nip!=='')$details=array_values(array_filter($details,static fn(string $line):bool=>!preg_match('/^NIP\b/i',$line)));
+                if($rank!=='')$details=array_values(array_filter($details,static fn(string $line):bool=>
+                    mb_strtolower($line)!==mb_strtolower($rank)&&!preg_match('/^(?:Pembina|Penata|Pengatur|Juru)\b.*\b[IV]+\s*\//iu',$line)));
+                $details=array_merge(array_filter([$nip!==''?'NIP '.$nip:'',$rank]),$details);
+            }
+            $cells[]=['colspan'=>1,'blocks'=>array_map(static fn(string $line):array=>self::standardParagraph($line,'center'),[$heading,$name,...$details])];
+        }
+        if(count($cells)!==2)return null;
+        return ['type'=>'table','layout'=>'spk_signature','signature_group'=>true,'borderless'=>true,
+            'column_widths'=>[50,50],'rows'=>[$cells]];
+    }
+
+    private static function officialMinutes(array $blocks,array $document,array $contract,string $date):array
+    {
+        $titlePosition=null;
+        foreach(array_slice($blocks,0,12,true) as $index=>$block){
+            if($block['type']==='paragraph'&&preg_match('/^BERITA ACARA\b/iu',trim($block['text']))){
+                $titlePosition=$index;
+                break;
+            }
+        }
+        if($titlePosition===null)return $blocks;
+        $title=mb_strtoupper(trim(preg_replace('/\s+/u',' ',$blocks[$titlePosition]['text'])));
+        $header=self::standardParagraph('');
+        $header['official_letterhead']=true;
+        $result=[$header,self::standardParagraph($title,'center',true,13)];
+        $number=trim((string)($document['nomor_dokumen']??''));
+        if($number!=='')$result[]=self::standardParagraph('Nomor '.$number,'center',false,10);
+        if($date!=='')$result[]=self::standardParagraph($date,'center',false,10);
+        $identity=[];
+        $flushIdentity=static function()use(&$identity,&$result):void{
+            if(!$identity)return;
+            $result[]=['type'=>'table','borderless'=>true,'column_widths'=>[28,3,69],'rows'=>$identity];
+            $identity=[];
+        };
+        $closingSignature=null;
+        $content=array_slice($blocks,$titlePosition+1);
+        foreach($content as $i=>$b){
+            if($b['type']==='table'){
+                $flushIdentity();
+                $signature=self::standardizedSignature($b,$contract);
+                if($signature&&count($content)-$i<=4){$closingSignature=$signature;continue;}
+                $result[]=$signature??$b;
+                continue;
+            }
+            $text=trim($b['text']);
+            if($text===''||($number!==''&&preg_match('/^Nomor\s*:?\s*'.preg_quote($number,'/').'[.\s]*$/iu',$text)))continue;
+            if(preg_match('/^(Paket Pengadaan|Instansi Penanggung Jawab Anggaran|Tahun Anggaran|Sasaran\/Output)\s*:\s*(\S.*)$/isu',$text,$matches)){
+                $label=match(mb_strtolower($matches[1])){
+                    'sasaran/output'=>'Keluaran',
+                    'instansi penanggung jawab anggaran'=>'Instansi',
+                    default=>$matches[1],
+                };
+                $identity[]=array_map(static fn(string $value):array=>['colspan'=>1,'blocks'=>[self::standardParagraph($value)]],
+                    [$label,':',$matches[2]]);
+                continue;
+            }
+            $flushIdentity();
+            if(preg_match('/^Rancangan\s+(rapat|reviu|negosiasi)\b/iu',$text)){
+                $text=preg_replace('/^Rancangan\s+/iu','Berita acara ini memuat pokok ',$text);
+                $text=preg_replace('/\s+untuk:\s*$/iu',' untuk paket berikut.',$text);
+            }
+            $text=preg_replace('/^Skema pembayaran dalam rancangan\.\s*/iu','Ketentuan pembayaran. ',$text);
+            $b['text']=$text;
+            $b['align']=($b['align']??'')==='center'?'center':'justify';
+            $b['word_format']=array_replace(self::fmt($b),['before'=>0,'after'=>5,'first'=>0,'left'=>0,'right'=>0,'line_height'=>1.14]);
+            $result[]=$b;
+        }
+        $flushIdentity();
+        if($closingSignature)$result[]=$closingSignature;
+        return $result;
+    }
+
+    private static function documentBlocks(array $section,array $document,array $reference,array $contract,bool $firstSection):array
+    {
+        $blocks=is_string($section['isi'])?json_decode($section['isi'],true,512,JSON_THROW_ON_ERROR):$section['isi'];
+        $blocks=self::printingBlocks(self::outerFrameContent(self::decorate($document['kode_dokumen']??'',$blocks,$reference)));
+        if(!$firstSection)return $blocks;
+        $schedule=self::scheduledDocument($document);
+        $date=(string)($document['tanggal_dokumen']??'');
+        $value=DateTimeImmutable::createFromFormat('!Y-m-d',$date);
+        $months=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+        $display=$value&&$value->format('Y-m-d')===$date?$value->format('j').' '.$months[(int)$value->format('n')-1].' '.$value->format('Y'):'';
+        $planned=($schedule['sumber']??(($document['status']??'DRAFT')==='DRAFT'?'rencana':'tercatat'))==='rencana';
+        $dateLabel=$display!==''?($planned?'Tanggal rencana: ':'Tanggal dokumen: ').$display:'';
+        $minutes=self::officialMinutes($blocks,$document,$contract,$dateLabel);
+        if($minutes!==$blocks)return $minutes;
+        $companyCode=preg_match('/^SW_III_(?:02_(?:03|04|05|09|10)|05_0[123])$/D',(string)($document['kode_dokumen']??''));
+        $company=trim((string)($contract['nama_penyedia_resmi']??$contract['nama_penyedia']??''));
+        if($companyCode&&mb_strtolower($company)==='lembaga cendekia cipta buana'&&empty($blocks[0]['organization_logo'])){
+            foreach(array_slice($blocks,0,4,true) as $i=>$block){
+                if($block['type']!=='paragraph')continue;
+                if(str_starts_with(mb_strtolower(trim($block['text'])),mb_strtolower($company))){
+                    unset($blocks[$i]);
+                    break;
+                }
+            }
+            $heading=self::standardParagraph(mb_strtoupper($company)."\n".($contract['alamat_penyedia']??''),'center');
+            $heading['organization_logo']='cendekia-cipta-buana.png';
+            array_unshift($blocks,$heading);
+        }
+        if($display==='')return $blocks;
+        foreach($blocks as &$block){
+            if(!empty($block['letter_date'])){
+                $place=trim((string)($block['letter_place']??''));
+                if($place===''&&preg_match('/^([^,\n]+),/u',$block['text'],$matches))$place=$matches[1];
+                $block['text']=($place!==''?$place.', ':'').$display.($planned?' (rencana)':'');
+                return $blocks;
+            }
+        }
+        unset($block);
+        if(!$schedule)return $blocks;
+        $afterHeading=!empty($blocks[0]['official_letterhead'])||!empty($blocks[0]['organization_logo']);
+        array_splice($blocks,$afterHeading?1:0,0,[[
+            'type'=>'paragraph','align'=>'right','text'=>$dateLabel,
+            'word_format'=>['size'=>9,'after'=>3],
+        ]]);
+        return $blocks;
+    }
+
+    private static function writeSchedule(TCPDF $pdf,array $documents,array $contract):void
+    {
+        $pdf->AddPage();
+        $font='arial_tata_naskah';
+        $pdf->SetFont($font,'B',12);
+        $pdf->MultiCell(0,6,'JADWAL DAN KELENGKAPAN DOKUMEN SWAKELOLA',0,'C');
+        $pdf->SetFont($font,'',10);
+        $pdf->MultiCell(0,5,(string)($contract['uraian_kontrak']??''),0,'C');
+        $pdf->Ln(3);
+        $pdf->setCellHeightRatio(1.08);
+        $pdf->SetFont($font,'',8.2);
+        $headings=['No.','Nama Dokumen','Hari / Tanggal','Nomor','Keterangan'];
+        $widths=[5,44,18,20,13];
+        $cell=static function(string $text,int $column)use($widths):string{
+            $align=in_array($column,[0,4],true)?' align="center"':'';
+            return '<td width="'.$widths[$column].'%"'.$align.'>'.self::escape($text).'</td>';
+        };
+        $html='<table width="100%" border="1" cellpadding="1.4"><thead><tr style="font-weight:bold;">';
+        foreach($headings as $i=>$heading)$html.=$cell($heading,$i);
+        $html.='</tr></thead><tbody>';
+        $days=['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'];
+        $months=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+        $package=(string)($contract['uraian_kontrak']??'');
+        foreach($documents as $i=>$d){
+            $title=(string)($d['judul']??$d['nama_master']??'');
+            if($package!==''&&str_ends_with($title,' — '.$package))$title=mb_substr($title,0,-mb_strlen(' — '.$package));
+            $date=DateTimeImmutable::createFromFormat('!Y-m-d',(string)($d['tanggal_dokumen']??''));
+            $when=$date?$days[(int)$date->format('N')-1].', '.$date->format('j').' '.$months[(int)$date->format('n')-1].' '.$date->format('Y'):'Belum diisi';
+            $number=trim((string)($d['nomor_dokumen']??''))?:'—';
+            $html.='<tr nobr="true">';
+            foreach([(string)($i+1),$title,$when,$number,'Ada'] as $column=>$value)$html.=$cell($value,$column);
+            $html.='</tr>';
+        }
+        $pdf->writeHTML($html.'</tbody></table>',true,false,true,false,'');
+        $pdf->Ln(2);
+        $pdf->MultiCell(0,4,'Keterangan “Ada” menunjukkan dokumen tersimpan di seSendok.',0,'L');
+        if(!empty($contract['nama_ppk_resmi'])){
+            $nip=trim((string)($contract['nip_ppk_resmi']??''));
+            $rank=trim((string)($contract['pangkat_ppk']??''));
+            $details=implode('<br>',array_filter([$nip!==''?'NIP '.self::escape($nip):'',self::escape($rank)]));
+            $pdf->Ln(1);
+            $pdf->writeHTML(ProcurementDocumentFormatService::signatureColumns([
+                ['heading'=>'','name'=>''],
+                ['heading'=>'Pejabat Pembuat Komitmen','name'=>$contract['nama_ppk_resmi'],'details'=>$details],
+            ]),true,false,true,false,'');
+        }
+    }
+
+    public static function renderBundle(array $documents,array $c,array $user,array $setup,bool $includeSchedule=false):string
     {
         if(!$documents)throw new InvalidArgumentException('Belum ada dokumen Swakelola.');
         $first=$documents[0];$pdf=self::makePdf($first,$setup,[]);
+        $pdf->SetTitle('Swakelola - '.($c['uraian_kontrak']??''));
+        (new ProcurementFixedPdfService($user))->cover($pdf,$c,$setup);
+        if($includeSchedule){
+            $chronological=$documents;
+            usort($chronological,static fn(array $a,array $b):int=>
+                [empty($a['tanggal_dokumen']),$a['tanggal_dokumen']??'',$a['kode_dokumen']]<=>
+                [empty($b['tanggal_dokumen']),$b['tanggal_dokumen']??'',$b['kode_dokumen']]);
+            self::writeSchedule($pdf,$chronological,$c);
+            if(array_filter($documents,[self::class,'scheduledDocument']))$documents=$chronological;
+        }
         foreach($documents as$d){
             // Each document starts with the same TCPDF state as an individual print.
             PageSetupService::applyPdf($pdf,$setup);$pdf->setCellPaddings(0,0,0,0);$pdf->setCellHeightRatio(1.0);$pdf->SetFont('arial_tata_naskah','',11);
             $pdf->AddPage();$m=$pdf->getMargins();$context=$user+['_content_width_mm'=>$pdf->getPageWidth()-$m['left']-$m['right']];$ref=self::reference($d);
-            foreach($d['sections']as$section){$blocks=is_string($section['isi'])?json_decode($section['isi'],true,512,JSON_THROW_ON_ERROR):$section['isi'];self::write($pdf,self::decorate($d['kode_dokumen']??'',$blocks,$ref),$context);}
+            foreach(array_values($d['sections']) as $i=>$section)self::write($pdf,self::documentBlocks($section,$d,$ref,$c,$i===0),$context);
         }
         return$pdf->Output('','S');
     }
     public static function render(array $d,array $c,array $user,array $setup):string
     {
         $ref=self::reference($d);$pdf=self::makePdf($d,$setup,$ref['page']??[]);$pdf->AddPage();$m=$pdf->getMargins();$user['_content_width_mm']=$pdf->getPageWidth()-$m['left']-$m['right'];
-        foreach($d['sections']as$s){$blocks=is_string($s['isi'])?json_decode($s['isi'],true,512,JSON_THROW_ON_ERROR):$s['isi'];$blocks=self::decorate($d['kode_dokumen']??'', $blocks,$ref);self::write($pdf,$blocks,$user);}
+        foreach(array_values($d['sections']) as $i=>$section)self::write($pdf,self::documentBlocks($section,$d,$ref,$c,$i===0),$user);
         return$pdf->Output('','S');
     }
 }

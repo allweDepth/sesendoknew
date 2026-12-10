@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../Core/Auth.php';
 require_once __DIR__ . '/../Core/DB.php';
+require_once __DIR__ . '/../Services/JsonResponse.php';
 
 class ResetTabelController extends Controller
 {
@@ -30,7 +31,7 @@ class ResetTabelController extends Controller
     'organisasi_neo',
     'wilayah_neo',
     'sumber_dana_neo',
-    'renstra',
+    'renstra_neo',
     'misi_renstra_neo',
     'tujuan_renstra_neo',
     'sasaran_renstra_neo', // ditambahkan
@@ -44,7 +45,6 @@ class ResetTabelController extends Controller
     'trx_naskah_meta',
     'trx_naskah_struktur',
     'trx_nomor_counter',
-    'rekanan_neo',
   ];
 
 
@@ -64,189 +64,40 @@ class ResetTabelController extends Controller
       return;
     }
 
-    $sql = "
-            SELECT TABLE_NAME, TABLE_ROWS
-            FROM INFORMATION_SCHEMA.TABLES
-            WHERE TABLE_SCHEMA = DATABASE()
-            AND TABLE_TYPE='BASE TABLE'
-            ORDER BY TABLE_NAME
-        ";
-
-    $tables = DB::getInstance()
-      ->query($sql)
-      ->fetchAll();
-
-    $this->view('reset_tabel/index', [
-      'tables' => $tables
-    ], 'app');
+    $placeholders = implode(',', array_fill(0, count($this->allowedTables), '?'));
+    $tables = DB::getInstance()->query(
+      "SELECT TABLE_NAME,TABLE_ROWS FROM information_schema.TABLES
+       WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE' AND TABLE_NAME IN ($placeholders)
+       ORDER BY TABLE_NAME",
+      $this->allowedTables
+    )->fetchAll();
+    $this->view('reset_tabel/index', ['tables' => $tables], 'app');
   }
 
-
-  /*
-    |--------------------------------------------------------------------------
-    | RESET DATA TABEL
-    |--------------------------------------------------------------------------
-    */
-
-  public function reset()
+  public function reset(): void
   {
-    // ======================================================
-    // CEK LOGIN USER
-    // ======================================================
     $this->checkAuth();
+    header('Content-Type: application/json;charset=UTF-8');
+    if ((Auth::user()['type_user'] ?? '') !== 'super_admin') {
+      echo JsonResponse::error('Reset tabel hanya tersedia untuk Super Admin.', 403);
+      return;
+    }
 
-    // ======================================================
-    // AMBIL NAMA TABEL DARI POST
-    // ======================================================
     $table = $_POST['table'] ?? null;
-
-    // ======================================================
-    // VALIDASI TABLE TIDAK BOLEH KOSONG
-    // ======================================================
-    if (!$table) {
-      echo json_encode([
-        'success' => false,
-        'message' => 'Table kosong'
-      ]);
-      exit;
+    if (!is_string($table) || !in_array($table, $this->allowedTables, true)) {
+      echo JsonResponse::error('Tabel tidak diizinkan.', 422);
+      return;
     }
-
-    // ======================================================
-    // VALIDASI NAMA TABEL
-    // hanya huruf angka underscore
-    // mencegah SQL injection pada nama tabel
-    // ======================================================
-    if (!preg_match('/^[a-zA-Z0-9_]+$/', $table)) {
-
-      echo json_encode([
-        'success' => false,
-        'message' => 'Nama tabel tidak valid'
-      ]);
-      exit;
-    }
-
-    // ======================================================
-    // VALIDASI WHITELIST TABEL
-    // strict mode agar tidak ada type juggling
-    // ======================================================
-    if (!in_array($table, $this->allowedTables, true)) {
-
-      echo json_encode([
-        'success' => false,
-        'message' => 'Tabel tidak diizinkan'
-      ]);
-      exit;
-    }
-
-    // ======================================================
-    // AMBIL INSTANCE DATABASE
-    // ======================================================
-    $db = DB::getInstance();
-
-    // ======================================================
-    // AMBIL ROLE USER DARI SESSION
-    // ======================================================
-    $role = $_SESSION['user']['type_user'] ?? null;
-
-    // ======================================================
-    // AMBIL KODE WILAYAH USER
-    // ======================================================
-    $kd_wilayah = $_SESSION['user']['kd_wilayah'] ?? null;
 
     try {
-
-      // ==================================================
-      // ROLE SUPER ADMIN
-      // reset seluruh isi tabel
-      // ==================================================
-      if ($role === 'super_admin') {
-
-        // nonaktifkan foreign key sementara
-        $db->query("SET FOREIGN_KEY_CHECKS=0");
-
-        // truncate tabel
-        $db->query("TRUNCATE TABLE `$table`");
-
-        // aktifkan kembali foreign key
-        $db->query("SET FOREIGN_KEY_CHECKS=1");
-      }
-
-      // ==================================================
-      // ROLE ADMIN WILAYAH
-      // hanya menghapus data wilayah user
-      // ==================================================
-      elseif ($role === 'admin_wilayah') {
-
-        // cek apakah tabel memiliki kolom kd_wilayah
-        $colCheck = $db->query("
-                SELECT COUNT(*) as cnt
-                FROM INFORMATION_SCHEMA.COLUMNS
-                WHERE TABLE_SCHEMA = DATABASE()
-                AND TABLE_NAME = ?
-                AND COLUMN_NAME = 'kd_wilayah'
-            ", [$table])->fetch();
-
-        // ==================================================
-        // jika tabel memiliki kolom kd_wilayah
-        // ==================================================
-        if ($colCheck['cnt'] > 0) {
-
-          // hapus hanya data wilayah user
-          $db->delete(
-            $table,
-            "WHERE kd_wilayah = ?",
-            [$kd_wilayah]
-          );
-        } else {
-
-          // tabel tidak memiliki kolom wilayah
-          echo json_encode([
-            'success' => false,
-            'message' => 'Tabel tidak memiliki kolom kd_wilayah'
-          ]);
-          exit;
-        }
-      }
-
-      // ==================================================
-      // ROLE TIDAK MEMILIKI AKSES
-      // ==================================================
-      else {
-
-        echo json_encode([
-          'success' => false,
-          'message' => 'Tidak memiliki akses'
-        ]);
-        exit;
-      }
-
-      // ==================================================
-      // RESPONSE SUKSES
-      // ==================================================
-      echo json_encode([
-        'success' => true,
-        'message' => 'Reset tabel berhasil'
-      ]);
-    }
-
-    // ======================================================
-    // ERROR HANDLER
-    // ======================================================
-    catch (Exception $e) {
-
-      echo json_encode([
-        'success' => false,
-        'message' => $e->getMessage()
-      ]);
+      // DELETE preserves foreign-key checks and runs the row audit triggers.
+      $db = DB::getInstance();
+      $db->query("DELETE FROM `$table`");
+      echo JsonResponse::success('Reset tabel berhasil.', ['dihapus' => $db->count()]);
+    } catch (DatabaseError $error) {
+      echo JsonResponse::error($error->getMessage(), $error->httpStatus);
     }
   }
-
-
-  /*
-    |--------------------------------------------------------------------------
-    | BACKUP DATABASE
-    |--------------------------------------------------------------------------
-    */
 
   public function backup()
   {
@@ -293,115 +144,14 @@ class ResetTabelController extends Controller
   }
 
 
-  /*
-    |--------------------------------------------------------------------------
-    | RESTORE DATABASE
-    |--------------------------------------------------------------------------
-    */
-
-  public function restore()
+  public function restore(): void
   {
     $this->checkAuth();
-
-    if (($_SESSION['user']['type_user'] ?? null) !== 'super_admin') {
-      exit;
+    header('Content-Type: application/json;charset=UTF-8');
+    if ((Auth::user()['type_user'] ?? '') !== 'super_admin') {
+      echo JsonResponse::error('Pemulihan database hanya tersedia untuk administrator.', 403);
+      return;
     }
-
-    if (!isset($_FILES['file'])) {
-      exit;
-    }
-
-    $sql = file_get_contents($_FILES['file']['tmp_name']);
-
-    $db = DB::getInstance();
-
-    $db->query("SET FOREIGN_KEY_CHECKS=0");
-    $db->query($sql);
-    $db->query("SET FOREIGN_KEY_CHECKS=1");
-
-    echo json_encode(['success' => true]);
-  }
-
-
-  /*
-    |--------------------------------------------------------------------------
-    | COUNT DATA TABEL
-    |--------------------------------------------------------------------------
-    */
-
-  public function count()
-  {
-    // ======================================================
-    // CEK LOGIN USER
-    // ======================================================
-    $this->checkAuth();
-
-    // ======================================================
-    // AMBIL NAMA TABEL
-    // ======================================================
-    $table = $_POST['table'] ?? null;
-
-    // jika kosong langsung keluar
-    if (!$table) {
-      exit;
-    }
-
-    // ======================================================
-    // VALIDASI FORMAT NAMA TABEL
-    // ======================================================
-    if (!preg_match('/^[a-zA-Z0-9_]+$/', $table)) {
-      exit;
-    }
-
-    // ======================================================
-    // VALIDASI WHITELIST
-    // ======================================================
-    if (!in_array($table, $this->allowedTables, true)) {
-      exit;
-    }
-
-    // ======================================================
-    // AMBIL INSTANCE DATABASE
-    // ======================================================
-    $db = DB::getInstance();
-
-    // ======================================================
-    // AMBIL ROLE USER
-    // ======================================================
-    $role = $_SESSION['user']['type_user'] ?? null;
-
-    // ======================================================
-    // AMBIL KODE WILAYAH USER
-    // ======================================================
-    $kd_wilayah = $_SESSION['user']['kd_wilayah'] ?? null;
-
-    // ======================================================
-    // SUPER ADMIN → HITUNG SEMUA DATA
-    // ======================================================
-    if ($role === 'super_admin') {
-
-      $row = $db->query(
-        "SELECT COUNT(*) as jml FROM `$table`"
-      )->fetch();
-    }
-
-    // ======================================================
-    // ADMIN WILAYAH → HITUNG DATA PER WILAYAH
-    // ======================================================
-    else {
-
-      $row = $db->query(
-        "SELECT COUNT(*) as jml FROM `$table` WHERE kd_wilayah=?",
-        [$kd_wilayah]
-      )->fetch();
-    }
-
-    // ======================================================
-    // RESPONSE JSON
-    // ======================================================
-    echo json_encode([
-      'success' => true,
-      'count' => $row['jml']
-    ]);
+    echo JsonResponse::error('Pulihkan cadangan SQL ke database kosong melalui prosedur administrasi basis data.', 409);
   }
 }

@@ -90,7 +90,8 @@ class AnggaranCopyService
         if ($sourceId) { $where .= ' AND id = ?'; $params[] = $sourceId; }
         if ($subCode !== null && trim($subCode) !== '') { $where .= ' AND kd_sub_keg = ?'; $params[] = trim($subCode); }
 
-        $this->db->begin();
+        $ownsTransaction = !$this->db->inTransaction();
+        if ($ownsTransaction) $this->db->begin();
         try {
             $rows = $this->db->query("SELECT * FROM `$sourceTable` WHERE $where FOR UPDATE", $params)->fetchAll();
 
@@ -153,7 +154,9 @@ class AnggaranCopyService
             }
 
             // Baris tahap tujuan yang sumbernya sudah tidak disetujui / sudah dihapus.
-            $removed = $replaceTarget ? $replaced : ($sourceId ? 0 : $this->sweepOrphans($to, $targetTable, $sourceTable, $tahun, $wilayah, $opd, $keptIds, $columns));
+            $removed = $replaceTarget ? $replaced : ($sourceId ? 0 : $this->sweepOrphans(
+                $to, $targetTable, $sourceTable, $tahun, $wilayah, $opd, $keptIds, $columns, $subCode
+            ));
 
             $this->db->insert('anggaran_workflow_log', [
                 'source_table' => $sourceTable,
@@ -166,7 +169,7 @@ class AnggaranCopyService
                 'tgl_copy'     => date('Y-m-d H:i:s'),
             ]);
 
-            $this->db->commit();
+            if ($ownsTransaction) $this->db->commit();
             return [
                 'copied'    => $copied,
                 'updated'   => $updated,
@@ -177,7 +180,7 @@ class AnggaranCopyService
                 'to'        => $to,
             ];
         } catch (Throwable $e) {
-            $this->db->rollback();
+            if ($ownsTransaction) $this->db->rollback();
             throw $e;
         }
     }
@@ -203,15 +206,16 @@ class AnggaranCopyService
     {
         if (!$codes) return;
         $holders = implode(',', array_fill(0, count($codes), '?'));
-        $locked = $this->db->query(
-            "SELECT DISTINCT kd_sub_keg FROM `$targetTable`
+        $rows = $this->db->query(
+            "SELECT kd_sub_keg, COALESCE(setujui,0)=1 OR COALESCE(kunci,0)=1 AS locked
+              FROM `$targetTable`
               WHERE tahun=? AND kd_wilayah=? AND kd_opd=? AND is_deleted=0
-                AND (COALESCE(setujui,0)=1 OR COALESCE(kunci,0)=1)
-                AND kd_sub_keg IN ($holders)",
+                AND kd_sub_keg IN ($holders) FOR UPDATE",
             array_merge([$tahun, $wilayah, $opd], $codes)
         )->fetchAll();
+        $locked = array_filter($rows, static fn(array $row): bool => (bool)$row['locked']);
         if ($locked) {
-            $list = implode(', ', array_column($locked, 'kd_sub_keg'));
+            $list = implode(', ', array_unique(array_column($locked, 'kd_sub_keg')));
             throw new RuntimeException('Dokumen tujuan pada sub kegiatan ' . $list . ' sudah disetujui dan dikunci. Buka persetujuan terlebih dahulu sebelum menurunkan ulang dari dokumen sumber.');
         }
     }
@@ -242,7 +246,7 @@ class AnggaranCopyService
     | Baris yatim: sumbernya sudah tidak ada atau persetujuannya dicabut
     |--------------------------------------------------------------------------
     */
-    private function sweepOrphans(string $to, string $targetTable, string $sourceTable, int $tahun, string $wilayah, string $opd, array $keptIds, array $columns): int
+    private function sweepOrphans(string $to, string $targetTable, string $sourceTable, int $tahun, string $wilayah, string $opd, array $keptIds, array $columns, ?string $subCode): int
     {
         if ($to === 'rkpd') return 0; // RKPD tidak menyimpan jejak baris sumber
 
@@ -250,6 +254,10 @@ class AnggaranCopyService
                  WHERE tahun=? AND kd_wilayah=? AND kd_opd=? AND is_deleted=0
                    AND COALESCE(setujui,0)=0 AND COALESCE(kunci,0)=0";
         $params = [$tahun, $wilayah, $opd];
+        if ($subCode !== null && trim($subCode) !== '') {
+            $sql .= ' AND kd_sub_keg=?';
+            $params[] = trim($subCode);
+        }
 
         if ($to === 'rkpd_p') {
             $sql .= ' AND COALESCE(source_rkpd_id,0)>0';

@@ -114,8 +114,9 @@ class Auth
         static $checked = [];
         $id = (int)($_SESSION['user']['id'] ?? 0);
         if (!isset($checked[$id])) {
-            $active = DB::getInstance()->query(
-                'SELECT id,type_user,disable,disable_login,kd_wilayah,kd_opd FROM user_sesendok_biila WHERE id=?',
+            $db = DB::getInstance();
+            $active = $db->query(
+                'SELECT id,username,type_user,disable,disable_login,kd_wilayah,kd_opd FROM user_sesendok_biila WHERE id=?',
                 [$id]
             )->fetch();
             if (!$active || !empty($active['disable']) || !empty($active['disable_login'])
@@ -124,6 +125,8 @@ class Auth
                 return false;
             }
             $_SESSION['user'] = array_replace($_SESSION['user'], $active);
+            $db->query('SET @sesendok_actor_id=?, @sesendok_actor_username=?, @sesendok_actor_role=?',
+                [$active['id'], $active['username'], $active['type_user']]);
             $checked[$id] = true;
         }
 

@@ -8,11 +8,18 @@ final class OpdMenuAccess
   public const USER_MANAGERS = ['super_admin', 'admin_wilayah', 'admin_opd', 'kepala_opd', 'pa_kpa'];
   public const PERSONNEL_READERS = ['super_admin', 'admin_wilayah', 'tapd', 'admin_opd', 'kepala_opd', 'pa_kpa'];
   public const PERSONNEL_EDITORS = ['admin_wilayah', 'admin_opd', 'kepala_opd', 'pa_kpa'];
-  public const FINANCIAL_READERS = ['super_admin', 'admin_wilayah', 'tapd', 'admin_opd', 'kepala_opd', 'pa_kpa', 'bendahara'];
+  public const PERSONNEL_TABLES = [
+    'db_asn_pemda_neo', 'riwayat_jabatan_neo', 'riwayat_pangkat_neo', 'cuti_pegawai_neo',
+    'sk_pegawai_neo', 'absensi_pegawai_neo', 'dokumen_pegawai_neo',
+  ];
+  public const FINANCIAL_READERS = ['super_admin', 'admin_wilayah', 'tapd', 'admin_opd', 'kepala_opd', 'pa_kpa', 'ppk_skpd', 'bendahara'];
 
   public static function authorizeTable(array $user, string $action, string $table, ?string $profile): void
   {
     $role = $user['type_user'] ?? 'viewer';
+    if ($table === 'halaman_berita' && !in_array($role, self::PERSONNEL_READERS, true)) {
+      throw new RuntimeException('Role ini tidak memiliki akses ke Kelola Konten.');
+    }
     if ($table === 'pejabat_tahunan_neo') {
       if ($profile !== 'pejabat_tahunan_kelola' || !in_array($role, self::USER_MANAGERS, true)) {
         throw new RuntimeException('Kelola Pejabat Tahunan melalui menu User & Role OPD.');
@@ -28,13 +35,13 @@ final class OpdMenuAccess
     if ($table === 'user_subkegiatan_neo') {
       throw new RuntimeException('Kelola penugasan subkegiatan melalui akun di menu User & Role OPD.');
     }
-    if ($table === 'db_asn_pemda_neo') {
+    if (in_array($table, self::PERSONNEL_TABLES, true)) {
       if ($action === 'view' && !in_array($role, self::PERSONNEL_READERS, true)) {
-        throw new RuntimeException('Role ini tidak dapat membuka Data ASN.');
+        throw new RuntimeException('Role ini tidak memiliki akses ke data Kepegawaian.');
       }
       if (in_array($action, ['add', 'edit', 'delete'], true)) {
         if (!in_array($role, self::PERSONNEL_EDITORS, true)) {
-          throw new RuntimeException('Data ASN hanya dapat dikelola Admin Wilayah, Admin OPD, Kepala OPD, atau PA/KPA.');
+          throw new RuntimeException('Data kepegawaian hanya dapat dikelola Admin Wilayah, Admin OPD, Kepala OPD, atau PA/KPA sesuai lingkupnya.');
         }
         return;
       }
@@ -71,11 +78,6 @@ final class OpdMenuAccess
       }
       if ($referenceProfile === 'wilayah') {
         if ($action === 'delete' || $role !== 'super_admin') throw new Exception('Referensi wilayah hanya dapat ditambah atau diubah oleh Super Admin.');
-        return;
-      }
-      $personnelProfiles = ['asn', 'pppk', 'riwayat_jabatan', 'riwayat_pangkat', 'cuti', 'sk_pegawai', 'absensi', 'dokumen_pegawai'];
-      if (in_array($referenceProfile, $personnelProfiles, true)) {
-        if (!in_array($role, self::PERSONNEL_EDITORS, true)) throw new Exception('Data kepegawaian hanya dapat dikelola Admin Wilayah, Admin OPD, Kepala OPD, atau PA/KPA sesuai lingkupnya.');
         return;
       }
       $sakipProfiles = ['iku_opd', 'pohon_kinerja', 'perjanjian_kinerja', 'perjanjian_kinerja_detail', 'pengukuran_kinerja', 'evaluasi_renstra', 'evaluasi_renja', 'renja_kinerja'];
@@ -162,6 +164,7 @@ final class OpdMenuAccess
               => in_array($role, self::USER_MANAGERS, true),
             in_array($profile, ['@financial', '@financial-report'], true) => in_array($role, self::FINANCIAL_READERS, true),
             $profile === '@tapd' => in_array($role, ['admin_wilayah', 'super_admin'], true),
+            $profile === '@upload' => in_array($role, self::MAP_MANAGERS, true),
             $profile === 'halaman_berita' => in_array($role, self::PERSONNEL_READERS, true),
             default => true,
           };
@@ -184,7 +187,8 @@ final class OpdMenuAccess
               '@own-content' => ['add','own_content'],
               '@private-message' => ['add','own_delete'],
               '@profile' => ['edit'],
-              '@report', '@financial-report' => [],
+              '@financial-report' => in_array($role, RealisasiKeuanganService::REVIEW_ROLES, true) ? ['approve_finance'] : [],
+              '@report' => [],
               default => self::tableActions($role, $profiles[$profile]['table'], $profile),
             };
             array_unshift($actions, 'view');

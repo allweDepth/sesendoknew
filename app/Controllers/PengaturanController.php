@@ -110,7 +110,30 @@ class PengaturanController extends Controller
         }catch(Throwable $e){echo JsonResponse::error($e->getMessage(),400);}
     }
     public function identity():void
-    {header('Content-Type: application/json;charset=UTF-8');try{if(!Auth::check())throw new RuntimeException('Unauthorized');$u=Auth::scopedUser();$row=DB::getInstance()->query('SELECT kode,uraian,logo,peta FROM wilayah_neo WHERE kode=? AND is_deleted=0 LIMIT 1',[$u['kd_wilayah']])->fetch();echo JsonResponse::success('Identitas wilayah',[],$row?:[]);}catch(Throwable $e){echo JsonResponse::error($e->getMessage(),400);}}
+    {
+        header('Content-Type: application/json;charset=UTF-8');
+        try {
+            if (!Auth::check()) throw new RuntimeException('Unauthorized');
+            $user = Auth::scopedUser();
+            $row = DB::getInstance()->query(
+                'SELECT kode,uraian,logo,peta FROM wilayah_neo WHERE kode=? AND is_deleted=0 LIMIT 1',
+                [$user['kd_wilayah']]
+            )->fetch() ?: [];
+            $public = realpath(__DIR__ . '/../../public');
+            foreach (['logo', 'peta'] as $field) {
+                $relative = ltrim((string)($row[$field] ?? ''), '/');
+                $file = $relative !== '' ? realpath($public . '/' . $relative) : false;
+                $row[$field] = $file && str_starts_with($file, $public . DIRECTORY_SEPARATOR) && is_file($file)
+                    ? $relative : null;
+            }
+            if (!$row['logo'] && ($row['kode'] ?? '') === '76.01') {
+                $row['logo'] = 'assets/img/umum/logo.png';
+            }
+            echo JsonResponse::success('Identitas wilayah', [], $row);
+        } catch (Throwable $error) {
+            echo JsonResponse::error($error->getMessage(), 400);
+        }
+    }
     public function uploadIdentityImage():void
     {header('Content-Type: application/json;charset=UTF-8');try{if(!Auth::check())throw new RuntimeException('Unauthorized');$u=Auth::scopedUser();if(!in_array($u['type_user']??'', ['super_admin','admin_wilayah'],true))throw new RuntimeException('Hanya administrator wilayah yang dapat mengubah gambar daerah');$field=(string)($_POST['field']??'');if(!in_array($field,['logo','peta'],true))throw new InvalidArgumentException('Jenis gambar tidak valid');$file=$_FILES['image']??[];if(empty($file['tmp_name'])||($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK)throw new RuntimeException('File gambar belum dipilih');if(($file['size']??0)>3*1024*1024)throw new RuntimeException('Ukuran gambar maksimal 3 MB');$mime=(new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);$extensions=['image/png'=>'png','image/jpeg'=>'jpg','image/webp'=>'webp'];if(!isset($extensions[$mime]))throw new RuntimeException('Format gambar harus PNG, JPG, atau WebP');$dir=dirname(__DIR__,2).'/public/uploads/wilayah';if(!is_dir($dir)&&!mkdir($dir,0775,true))throw new RuntimeException('Folder upload tidak dapat dibuat');$name=preg_replace('/[^A-Za-z0-9_.-]/','_',($u['kd_wilayah']??'wilayah').'_'.$field).'_'.bin2hex(random_bytes(6)).'.'.$extensions[$mime];if(!move_uploaded_file($file['tmp_name'],$dir.'/'.$name))throw new RuntimeException('Gagal menyimpan gambar');$path='uploads/wilayah/'.$name;DB::getInstance()->update('wilayah_neo',[$field=>$path,'tgl_update'=>date('Y-m-d H:i:s'),'username_update'=>$u['username']??'system'],'WHERE kode=? AND is_deleted=0',[$u['kd_wilayah']]);echo JsonResponse::success('Gambar wilayah berhasil diperbarui',[],[$field=>$path]);}catch(Throwable $e){echo JsonResponse::error($e->getMessage(),400);}}
 

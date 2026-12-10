@@ -39,11 +39,21 @@ class LaporanKeuanganController extends Controller
       header('Location: ' . app_url('/'));
       exit;
     }
+    if (!in_array(Auth::user()['type_user'] ?? '', OpdMenuAccess::FINANCIAL_READERS, true)) {
+      http_response_code(403);
+      echo 'Role ini tidak memiliki akses ke Laporan Keuangan.';
+      return;
+    }
     $this->view('laporan_keuangan/index');
   }
 
   public function data(): void
   {
+    if (!in_array(Auth::user()['type_user'] ?? '', OpdMenuAccess::FINANCIAL_READERS, true)) {
+      header('Content-Type: application/json;charset=UTF-8');
+      echo JsonResponse::error('Role ini tidak memiliki akses ke Laporan Keuangan.', 403);
+      return;
+    }
     $this->json(function () {
       $service = $this->service();
       return match ((string)($_GET['type'] ?? 'lra')) {
@@ -103,6 +113,11 @@ class LaporanKeuanganController extends Controller
 
   public function template(): void
   {
+    if (!in_array(Auth::user()['type_user'] ?? '', OpdMenuAccess::FINANCIAL_READERS, true)) {
+      http_response_code(403);
+      echo 'Role ini tidak memiliki akses ke Laporan Keuangan.';
+      return;
+    }
     try {
       $file = $this->service()->template();
       header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

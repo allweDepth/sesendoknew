@@ -4,6 +4,10 @@ require_once __DIR__.'/../app/Services/SwakelolaDocumentService.php';
 $dir=__DIR__.'/../outputs/swakelola-tcpdf-20261128/regression';@mkdir($dir,0775,true);
 $f=['font'=>'Arial','size'=>11,'line_height'=>1.15,'before'=>0,'after'=>8,'left'=>0,'right'=>0,'first'=>0];
 $p=fn($text,$extra=[])=>['type'=>'paragraph','text'=>$text,'align'=>'left','word_format'=>array_replace($f,$extra)];
+$prose=array_replace($p('Paragraf yang diimpor dari Word harus menggunakan perataan kanan dan kiri.',['left'=>36]),['align'=>'both']);
+if(!str_contains(SwakelolaTcpdfLayoutService::html([$prose]),'<p align="justify"')){
+    throw new RuntimeException('Perataan both dari Word tidak diterapkan pada paragraf PDF.');
+}
 $cell=fn($text)=>['colspan'=>1,'blocks'=>[$p($text)]];
 $table=['type'=>'table','column_widths'=>[15,55,30],'rows'=>[[$cell('KOLOM_A'),$cell('KOLOM_B'),$cell('KOLOM_C')],[$cell('Isi A'),$cell('Isi B'),$cell('Isi C')]],'borderless'=>false];
 $number=$p('1.1 AWAL_BUTIR '.str_repeat('teks lanjutan yang harus sejajar dengan awal isi butir ',5),['left'=>40,'first'=>-20,'prefix'=>'1.1 ']);

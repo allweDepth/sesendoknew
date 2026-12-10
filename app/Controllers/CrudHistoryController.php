@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../Services/CrudHistoryService.php';
+require_once __DIR__ . '/../Services/RowChangeAuditService.php';
 
 final class CrudHistoryController extends Controller
 {
@@ -8,6 +9,11 @@ final class CrudHistoryController extends Controller
     {
         if (!$this->allow()) return;
         $filters = $this->filters(INPUT_GET);
+        if (filter_input(INPUT_GET, 'mode') === 'perubahan') {
+            $data = (new RowChangeAuditService(DB::getInstance()))->page(...array_values($filters));
+            $this->view('crud_history/changes', [...$data, 'filters' => $filters]);
+            return;
+        }
         $data = (new CrudHistoryService(DB::getInstance()))->page(...array_values($filters));
         $flash = $_SESSION['crud_history_flash'] ?? null;
         unset($_SESSION['crud_history_flash']);
@@ -45,7 +51,7 @@ final class CrudHistoryController extends Controller
     {
         return [
             'table' => substr(trim((string)filter_input($source, 'table')), 0, 100),
-            'username' => substr(trim((string)filter_input($source, 'username')), 0, 100),
+            'username' => mb_substr(trim((string)filter_input($source, 'username')), 0, 255),
             'page' => (int)filter_input($source, 'page', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 1,
         ];
     }

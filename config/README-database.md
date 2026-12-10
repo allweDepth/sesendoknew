@@ -141,3 +141,22 @@ perubahan tertentu pada master satuan. Pemulihan hanya dijalankan ketika
 snapshot lengkap, transaksi adalah yang terakhir untuk baris itu, dan data
 saat ini masih cocok. Jalur yang mengubah relasi, berkas, atau status dokumen
 tetap dapat diperiksa lewat riwayat yang tersedia.
+
+Pada MariaDB, jalankan `php database/migrations/20261207_row_change_audit.php`
+dengan akun administrasi database saat pemeliharaan. Jalankan kembali setelah
+migrasi yang menambah tabel atau kolom bisnis. Menu **Rincian Perubahan Data**
+di Riwayat CRUD menampilkan waktu, akun, kunci baris, aksi, dan kolom yang berubah
+sejak pemasangan. Nilai yang ditampilkan dibatasi hingga 300 karakter.
+Nilai sensitif, pesan, cache, penghitung teknis, dan tabel riwayat internal
+dikecualikan. Perubahan di luar sesi aplikasi menampilkan akun MariaDB
+yang terhubung.
+
+Riwayat yang lebih lama tetap dapat dibaca di Riwayat CRUD sesuai data yang
+tercatat saat itu. Trigger mencatat perubahan baris melalui INSERT, UPDATE,
+dan DELETE. Operasi DDL dan perubahan anak yang terjadi otomatis melalui
+foreign key cascade tidak memicu trigger baris MariaDB.
+
+Super Admin dapat mengosongkan tabel yang ditampilkan pada menu Reset Tabel.
+Reset mengikuti pemeriksaan relasi database. Admin Wilayah dapat mengunduh
+cadangan wilayah. Gunakan prosedur impor di awal dokumen untuk pemulihan
+cadangan ke database kosong.

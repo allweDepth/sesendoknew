@@ -26,6 +26,11 @@ class KepegawaianController extends Controller
       header('Location: ' . app_url('/'));
       exit;
     }
+    if (!in_array(Auth::user()['type_user'] ?? '', OpdMenuAccess::PERSONNEL_READERS, true)) {
+      http_response_code(403);
+      echo 'Role ini tidak memiliki akses ke Kepegawaian.';
+      return;
+    }
 
     $tbl = $_GET['tbl'] ?? 'asn';
     if (in_array($tbl, ['pejabat_tahunan', 'penugasan_subkegiatan'], true)) {
@@ -53,7 +58,7 @@ class KepegawaianController extends Controller
     }
     $params = [$user['kd_wilayah'], $user['tahun']];
     $filter = '';
-    if (!empty($user['kd_opd'])) {
+    if (!empty($user['kd_opd']) && $user['kd_opd'] !== '0') {
       $filter = ' AND kd_opd=?';
       $params[] = $user['kd_opd'];
     }
@@ -77,6 +82,9 @@ class KepegawaianController extends Controller
   {
     if (!Auth::check()) throw new RuntimeException('Sesi login tidak valid');
     $user = Auth::scopedUser();
+    if (!in_array($user['type_user'] ?? '', OpdMenuAccess::PERSONNEL_READERS, true)) {
+      throw new DomainException('Role ini tidak memiliki akses ke Struktur Organisasi.');
+    }
     if (($user['type_user'] ?? '') === 'admin_wilayah' && (empty($user['kd_opd']) || $user['kd_opd'] === '0')) {
       $user['kd_opd'] = 'SETDA';
       $user['structure_scope'] = 'regional';
@@ -110,6 +118,9 @@ class KepegawaianController extends Controller
     try {
       if (!Auth::check()) throw new RuntimeException('Sesi login tidak valid');
       $u=Auth::scopedUser();
+      if (!in_array($u['type_user'] ?? '', OpdMenuAccess::PERSONNEL_READERS, true)) {
+        throw new DomainException('Role ini tidak memiliki akses ke pilihan ASN.');
+      }
       if (empty($u['kd_wilayah'])) throw new RuntimeException('Wilayah pengguna belum dipilih');
       $regional=in_array($u['type_user']??'', ['super_admin','admin_wilayah','tapd'],true);
       if (!$regional && (empty($u['kd_opd']) || $u['kd_opd']==='0')) throw new RuntimeException('OPD pengguna belum dipilih');
@@ -118,7 +129,7 @@ class KepegawaianController extends Controller
       if (!empty($u['kd_opd']) && $u['kd_opd']!=='0') {$where.=' AND kd_opd=?';$args[]=$u['kd_opd'];}
       $rows=DB::getInstance()->query("SELECT id,nama,gelar_depan,gelar,nip FROM db_asn_pemda_neo WHERE $where ORDER BY nama,id",$args)->fetchAll();
       echo json_encode(['success'=>true,'data'=>$rows],JSON_UNESCAPED_UNICODE);
-    } catch(Throwable $e) {http_response_code(400);echo json_encode(['success'=>false,'message'=>$e->getMessage()]);}
+    } catch(Throwable $e) {http_response_code($e instanceof DomainException ? 403 : 400);echo json_encode(['success'=>false,'message'=>$e->getMessage()]);}
   }
 
   public function structureData(): void
@@ -151,7 +162,7 @@ class KepegawaianController extends Controller
       unset($row);
       echo json_encode(['success' => true, 'data' => ['rows' => $rows, 'employees' => $employees, 'jobs'=>array_values($jobNames)]], JSON_UNESCAPED_UNICODE);
     } catch (Throwable $e) {
-      http_response_code(400);
+      http_response_code($e instanceof DomainException ? 403 : 400);
       echo json_encode(['success' => false, 'message' => $e->getMessage()]);
     }
   }

@@ -4,6 +4,7 @@ require_once __DIR__.'/OpdMenuAccess.php';
 require_once __DIR__ . '/../Core/DB.php';
 require_once __DIR__ . '/../Core/Auth.php';
 require_once __DIR__ . '/KontrakRealisasiService.php';
+require_once __DIR__ . '/RealisasiKeuanganService.php';
 require_once __DIR__ . '/../../vendor/autoload.php';
 require_once __DIR__ . '/TableRowsPdf.php';
 
@@ -53,7 +54,7 @@ class LaporanKeuanganService
   private function assertCanRead(): void
   {
     if (!in_array((string)($this->user['type_user'] ?? 'viewer'), self::READ_ROLES, true)) {
-      throw new RuntimeException('Role ini tidak memiliki akses ke saldo Neraca dan pengungkapan CaLK.');
+      throw new RuntimeException('Role ini tidak memiliki akses ke Laporan Keuangan.');
     }
   }
 
@@ -276,6 +277,7 @@ class LaporanKeuanganService
 
   public function lraData(): array
   {
+    $this->assertCanRead();
     $user = $this->user;
     $service = new KontrakRealisasiService($user);
     $rows = $service->lraRows();
@@ -302,7 +304,7 @@ class LaporanKeuanganService
       'budget_published' => $budgetPublished,
       'pending_transactions' => $pending,
       'transactions' => $transactions,
-      'can_verify_transactions' => in_array($role, ['super_admin', 'admin_wilayah', 'admin_opd', 'kepala_opd', 'pa_kpa', 'bendahara'], true),
+      'can_verify_transactions' => in_array($role, RealisasiKeuanganService::REVIEW_ROLES, true),
       'full_lkpd' => false,
     ];
   }

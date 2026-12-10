@@ -5,10 +5,11 @@ $actions = ['insert' => 'Tambah', 'update' => 'Ubah', 'delete' => 'Hapus', 'rest
 ?>
 <section class="ui segment" aria-label="Riwayat CRUD">
     <h2 class="ui header"><i class="history icon" aria-hidden="true"></i><div class="content">Riwayat CRUD</div></h2>
+    <a class="ui basic button" href="<?= $escape(app_url('/riwayat-crud?mode=perubahan')) ?>" data-spa="server">Rincian Perubahan Data</a>
     <form class="ui form" action="<?= $escape(app_url('/riwayat-crud')) ?>" method="get">
         <div class="three fields">
             <div class="field"><label for="historyTable">Nama tabel</label><input id="historyTable" name="table" maxlength="100" value="<?= $escape($filters['table']) ?>"></div>
-            <div class="field"><label for="historyActor">Username</label><input id="historyActor" name="username" maxlength="100" value="<?= $escape($filters['username']) ?>"></div>
+            <div class="field"><label for="historyActor">Username</label><input id="historyActor" name="username" maxlength="255" value="<?= $escape($filters['username']) ?>"></div>
             <div class="field"><label>&nbsp;</label><button class="ui basic labeled icon button" type="submit"><i class="filter icon" aria-hidden="true"></i>Filter</button></div>
         </div>
     </form>

@@ -54,7 +54,8 @@ final class ProcurementFixedPdfService
     public function cover(TCPDF $pdf,array $c,array $setup,?string $form=null):void
     {
         $this->user=OfficialLetterheadPdfService::forContract($this->user,$c);
-        $form=$form??ProcurementContractFormService::recommend($c);
+        $swakelola=strtoupper((string)($c['cara_pengadaan']??''))==='SWAKELOLA';
+        $title=$swakelola?'SWAKELOLA':ProcurementContractFormService::label($form??ProcurementContractFormService::recommend($c));
         ProcurementDocumentFormatService::registerFonts($pdf);PageSetupService::applyPdf($pdf,$setup,[18,15,18,18]);$pdf->AddPage(PageSetupService::orientation($setup,'P'));
         $coverFont=$setup['font']??ProcurementDocumentFormatService::BODY_FONT;
         $m=$pdf->getMargins();$x=$m['left'];$y=$m['top'];$w=$pdf->getPageWidth()-$x-$m['right'];$bottom=$pdf->getPageHeight()-$m['bottom']-3;$h=$bottom-$y;$layoutScale=min(1.0,$h/270,$w/174);$fontScale=(float)($setup['font_size']??12)/12;
@@ -64,11 +65,13 @@ final class ProcurementFixedPdfService
         $pdf->startTransaction();OfficialLetterheadPdfService::draw($pdf,$letterheadUser);$headerBottom=$pdf->GetY()-4;$pdf->rollbackTransaction(true);
         $pdf->SetFillColor(183,211,159);$pdf->Rect($x,$y,$w,$headerBottom-$y,'F');
         $pdf->SetXY($x+4,$y+3);OfficialLetterheadPdfService::draw($pdf,$letterheadUser);$pdf->SetMargins($x,$m['top'],$m['right']);
-        $pdf->SetTextColor(0,0,0);$pdf->SetFont($coverFont,'B',23*$fontScale);$pdf->SetXY($x+3,$y+44*$layoutScale);$pdf->MultiCell($w-6,10,ProcurementContractFormService::label($form),0,'C');
-        $pdf->SetFont($coverFont,'B',11*$fontScale);$pdf->MultiCell($w-6,6,'Kontrak '.ProcurementContractTypeService::label($c),0,'C');
+        $pdf->SetTextColor(0,0,0);$pdf->SetFont($coverFont,'B',23*$fontScale);$pdf->SetXY($x+3,$y+44*$layoutScale);$pdf->MultiCell($w-6,10,$title,0,'C');
+        if(!$swakelola){
+            $pdf->SetFont($coverFont,'B',11*$fontScale);$pdf->MultiCell($w-6,6,'Kontrak '.ProcurementContractTypeService::label($c),0,'C');
+        }
         $kind=strtoupper(trim((string)($c['jenis_pengadaan']??'')));
         $packageLabel=match(true){
-            strtoupper($c['cara_pengadaan']??'')==='SWAKELOLA'=>'Paket Swakelola',
+            $swakelola=>'Paket Swakelola',
             str_starts_with($kind,'KONSULTANSI')=>'Paket Pengadaan Konsultansi',
             $kind==='PEKERJAAN_KONSTRUKSI'=>'Paket Pengadaan Pekerjaan Konstruksi',
             $kind==='BARANG'=>'Paket Pengadaan Barang',
@@ -85,7 +88,7 @@ final class ProcurementFixedPdfService
             $pdf->SetXY($x+62*$layoutScale,$at);$pdf->MultiCell($w-72*$layoutScale,6*$layoutScale,$value,0,'L');
             $pdf->SetY(max($labelBottom,$pdf->GetY())+3*$layoutScale);
         }
-        $pdf->SetXY($x,$bottom-48*$layoutScale);$pdf->SetFont($coverFont,'B',14*$fontScale);$pdf->MultiCell($w,7,'PENYEDIA',0,'C');$pdf->SetFont($coverFont,'B',17*$fontScale);$pdf->MultiCell($w,8,$this->value($c,'nama_penyedia_resmi','nama_perusahaan','nama_penyedia'),0,'C');
+        $pdf->SetXY($x,$bottom-48*$layoutScale);$pdf->SetFont($coverFont,'B',14*$fontScale);$pdf->MultiCell($w,7,$swakelola?'PELAKSANA SWAKELOLA':'PENYEDIA',0,'C');$pdf->SetFont($coverFont,'B',17*$fontScale);$pdf->MultiCell($w,8,$this->value($c,'nama_penyedia_resmi','nama_perusahaan','nama_penyedia'),0,'C');
         $pdf->SetFillColor(255,224,126);$pdf->Rect($x,$bottom-15*$layoutScale,$w,10*$layoutScale,'F');$pdf->SetXY($x,$bottom-14*$layoutScale);$pdf->SetFont($coverFont,'B',17*$fontScale);$pdf->MultiCell($w,8,'TAHUN ANGGARAN '.$c['tahun'],0,'C');
         $pdf->SetDrawColor(0,0,0);$pdf->SetLineWidth(.3);
         foreach([$y+72*$layoutScale,$y+82*$layoutScale,$y+108*$layoutScale,$bottom-15*$layoutScale,$bottom-5*$layoutScale] as $ruleY)$pdf->Line($x,$ruleY,$x+$w,$ruleY);

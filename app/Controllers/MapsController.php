@@ -35,8 +35,14 @@ class MapsController extends Controller
     private function renderPage(string $mode): void
     {
         $user = $this->requireUser();
+        $canManage = $this->canManageLayers($user);
+        if ($mode === 'upload' && !$canManage) {
+            http_response_code(403);
+            echo 'Role ini tidak memiliki akses untuk mengunggah SHP.';
+            return;
+        }
         $this->view('maps/index', [
-            'canManageLayers' => $this->canManageLayers($user),
+            'canManageLayers' => $canManage,
             'mode' => $mode,
         ]);
     }

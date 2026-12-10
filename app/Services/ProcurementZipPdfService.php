@@ -153,7 +153,6 @@ final class ProcurementZipPdfService
         if(!empty($data['sumber_dana']))$c['sumber_dana']=$data['sumber_dana'];
         $pdf=$this->page($setup);
         $this->title($pdf,"BERITA ACARA\nHASIL KLARIFIKASI DAN NEGOSIASI",$d['nomor_dokumen']??'');
-        if(($d['status']??'DRAFT')==='DRAFT')$this->para($pdf,'DRAF - untuk pemeriksaan dan penandatanganan para pihak.');
         $supplier=$this->v($c,'nama_penyedia_resmi','nama_penyedia');
         $this->para($pdf,'Pada hari ini '.$this->dayWords($d,$c).', bertempat di Kantor '.$this->v($this->user,'nama_opd').', Pejabat Pembuat Komitmen (PPK) bersama wakil sah '.$supplier.' menyusun hasil klarifikasi dan negosiasi harga untuk pengadaan melalui E-Purchasing berikut:');
         $pdf->writeHTML($this->fields($this->package($c)),true,false,true,false,'');

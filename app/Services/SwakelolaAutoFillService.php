@@ -138,6 +138,13 @@ final class SwakelolaAutoFillService
         if($matches[0])$text=$assembled.substr($text,$last);
         $text=preg_replace_callback('/<([^<>]*)$/u',function($m){$key=$this->key($m[1]);return $key?$this->value($key):'—';},$text);
         $text=preg_replace('/\*?\s*pilih salah satu/iu','',$text);
+        foreach(['nomor_dokumen','nomor_kontrak','nama_paket','nama_pelaksana'] as $key){
+            $value=trim((string)($this->values[$key]??''));
+            if($value==='')continue;
+            $token=preg_quote($value,'/');
+            $text=preg_replace('/('.$token.')(?:[\s,]+'.$token.')+/iu','$1',$text);
+        }
+        $text=preg_replace('/—(?:\s+—)+/u','—',$text);
         return trim($text);
     }
 

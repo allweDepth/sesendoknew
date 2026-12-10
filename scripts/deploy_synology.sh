@@ -21,12 +21,23 @@ FILES=(
   app/Controllers/CrudHistoryController.php
   app/Controllers/WallchatController.php
   app/Controllers/DashboardController.php
+  app/Controllers/HalamanBeritaController.php
+  app/Controllers/KepegawaianController.php
+  app/Controllers/LaporanKeuanganController.php
+  app/Controllers/MapsController.php
+  app/Controllers/PengaturanController.php
   app/Controllers/ResetTabelController.php
   app/Core/RequestGuard.php
   app/Models/WallchatModel.php
   app/Models/WallchatCallModel.php
   app/Models/WallchatSocialModel.php
   app/Services/CrudHistoryService.php
+  app/Services/RowChangeAuditService.php
+  app/Services/AnggaranCopyService.php
+  app/Services/AnggaranDocumentService.php
+  app/Services/LaporanKeuanganService.php
+  app/Services/OpdMenuAccess.php
+  app/Services/RealisasiKeuanganService.php
   app/Services/RegionalSqlBackupService.php
   app/Services/MessageCryptoService.php
   app/Services/WallchatIceService.php
@@ -44,6 +55,7 @@ FILES=(
   app/Views/reset_tabel/index.php
   config/README-database.md
   database/migrations/20261205_crud_history.php
+  database/migrations/20261207_row_change_audit.php
   database/migrations/20261205_wallchat_encrypted_attachments.php
   database/migrations/20261205_wallchat_calls.php
   database/migrations/20261205_wallchat_expiry.php

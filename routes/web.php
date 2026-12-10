@@ -137,17 +137,7 @@ return [
     |--------------------------------------------------------------------------
     */
   '/renstra'                => ['RenstraController', 'index'],
-  '/renstra/tree'           => ['RenstraController', 'tree'],
-  '/renstra/store_misi'     => ['RenstraController', 'storeMisi'],
-  '/renstra/store_tujuan'   => ['RenstraController', 'storeTujuan'],
-  '/renstra/store_sasaran'  => ['RenstraController', 'storeSasaran'],
-  '/renstra/store_indikator' => ['RenstraController', 'storeIndikator'],
-  '/renstra/store_program'  => ['RenstraController', 'storeProgram'],
-  '/renstra/store_anggaran' => ['RenstraController', 'storeAnggaran'],
-  '/renstra/update'         => ['RenstraController', 'update'],
-  '/renstra/delete'         => ['RenstraController', 'delete'],
   '/renstra/import'         => ['RenstraController', 'importExcel'],
-  '/renstra/export_word'    => ['RenstraController', 'exportWord'],
   '/renstra/export_pdf'     => ['RenstraController', 'exportPdf'],
   '/renstra/export_excel'   => ['RenstraController', 'exportExcel'],
 

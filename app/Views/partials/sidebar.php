@@ -29,11 +29,14 @@ $group = static function (string $title, string $icon, array $items): void {
       <button type="button" class="ui button workspace-nav-search" data-menu-search><i class="search icon" aria-hidden="true"></i>Cari menu <kbd data-menu-shortcut>Ctrl K</kbd></button>
     </div>
     <a class="item" href="/dashboard" data-spa="server" data-title="Dashboard"><i class="home icon"></i> Dashboard</a>
-    <?php $group('Maps', 'map outline', [
+    <?php $mapItems = [
       ['Peta', '/maps', 'Maps/Peta'],
       ['Atur Layer SHP', '/maps/layers', 'Maps/Atur Layer SHP'],
-      ['Tambah/Unggah SHP', '/maps/add', 'Maps/Tambah SHP']
-    ]); ?>
+    ];
+    if (in_array($role, OpdMenuAccess::MAP_MANAGERS, true)) {
+      $mapItems[] = ['Tambah/Unggah SHP', '/maps/add', 'Maps/Tambah SHP'];
+    }
+    $group('Maps', 'map outline', $mapItems); ?>
     <?php $group('Referensi', 'database', [
       ['Urusan', '/referensi?tbl=rekening_kegiatan&req=urusan', 'Referensi/Urusan'],
       ['Bidang', '/referensi?tbl=rekening_kegiatan&req=bidang', 'Referensi/Bidang'],

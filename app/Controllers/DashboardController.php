@@ -10,9 +10,9 @@ class DashboardController extends Controller {
  public function index(){
   if(!Auth::check()){header('Location: '.app_url('/'));exit;}$u=Auth::scopedUser();$db=DB::getInstance();$year=(int)($u['tahun']??date('Y'));$module=preg_replace('/[^a-z_]/','',(string)($_GET['mod']??'utama'))?:'utama';
   $labels=['utama'=>'Dashboard Utama','referensi'=>'Referensi','standar_harga'=>'Standar Harga','usulan'=>'Usulan','perencanaan'=>'Perencanaan','penganggaran'=>'Penganggaran','kontrak'=>'Kontrak','realisasi'=>'Realisasi','laporan_keuangan'=>'Laporan Keuangan','sakip'=>'SAKIP & Kinerja','kepegawaian'=>'Kepegawaian','tata_naskah'=>'Tata Naskah','user_role'=>'User & Role OPD','berita'=>'Berita','pesan'=>'Pesan','profil'=>'Profil'];if(!isset($labels[$module]))$module='utama';
-  if ($module === 'user_role' && !in_array($u['type_user'] ?? '', OpdMenuAccess::USER_MANAGERS, true)) {
+  if (!$this->canOpen($module, $u)) {
    http_response_code(403);
-   echo '<div class="ui negative message">Role ini tidak memiliki akses ke User &amp; Role OPD.</div>';
+   echo '<div class="ui negative message">Role ini tidak memiliki akses ke dashboard modul ini.</div>';
    return;
   }
   $scope='kd_wilayah=?';$params=[$u['kd_wilayah']??''];if(!empty($u['kd_opd'])&&$u['kd_opd']!=='0'){$scope.=' AND kd_opd=?';$params[]=$u['kd_opd'];}$annual=$scope.' AND tahun=? AND is_deleted=0';$ap=[...$params,$year];
@@ -35,6 +35,16 @@ class DashboardController extends Controller {
   if($module==='profil'){$add($cards,'Tahun Aktif',$year,'calendar','blue');$add($cards,'Role',strtoupper(str_replace('_',' ',$u['type_user']??'viewer')),'user shield','violet');}if(!$cards)$add($cards,'Data Tahun Aktif',0,'database');
   $dashboardStatus=$this->statusData($module,$u);
   $max=max(array_map(fn($c)=>is_numeric($c['value'])?(float)$c['value']:0,$cards))?:1;$this->view('dashboard/index',['module'=>$module,'title'=>$labels[$module],'cards'=>$cards,'max'=>$max,'year'=>$year,'user'=>$u,'dashboardStatus'=>$dashboardStatus]);
+ }
+ private function canOpen(string $module, array $user): bool
+ {
+  $roles = match ($module) {
+   'user_role' => OpdMenuAccess::USER_MANAGERS,
+   'kepegawaian', 'berita' => OpdMenuAccess::PERSONNEL_READERS,
+   'laporan_keuangan' => OpdMenuAccess::FINANCIAL_READERS,
+   default => null,
+  };
+  return $roles === null || in_array($user['type_user'] ?? '', $roles, true);
  }
  private function statusData(string $module,array $user):array
  {
@@ -63,7 +73,17 @@ class DashboardController extends Controller {
  public function status():void
  {
   header('Content-Type: application/json;charset=UTF-8');
-  try{if(!Auth::check())throw new RuntimeException('Unauthorized');$user=Auth::scopedUser();if(session_status()===PHP_SESSION_ACTIVE)session_write_close();echo JsonResponse::success('Status dashboard',[],$this->statusData((string)($_GET['mod']??'utama'),$user));}
+  try {
+   if (!Auth::check()) throw new RuntimeException('Unauthorized');
+   $user = Auth::scopedUser();
+   $module = (string)($_GET['mod'] ?? 'utama');
+   if (!$this->canOpen($module, $user)) {
+    echo JsonResponse::error('Role ini tidak memiliki akses ke dashboard modul ini.', 403);
+    return;
+   }
+   if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+   echo JsonResponse::success('Status dashboard', [], $this->statusData($module, $user));
+  }
   catch(Throwable $e){echo JsonResponse::error($e->getMessage(),400);}
  }
 
