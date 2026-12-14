@@ -380,7 +380,15 @@ class KontrakRealisasiService
       $row['pajak'] = (float)($row['pajak'] ?? $existingLookup[$row['id']]['pajak'] ?? 0);
       if($row['pajak']<0||$row['pajak']>100)throw new InvalidArgumentException('Pajak RAB ke-'.($i+1).' tidak valid');
       $row[('jumlah_'.$stage)] = round($row[('vol_'.$stage)] * $row[('harga_sat_'.$stage)] * (1+$row['pajak']/100),2);
-      if (!$row['uraian'] || !$row['satuan'] || $row[('vol_'.$stage)] <= 0 || $row[('harga_sat_'.$stage)] <= 0) throw new InvalidArgumentException('Uraian RAB ke-' . ($i + 1) . ' belum lengkap');
+      $old = $existingLookup[$row['id']] ?? [];
+      $inactiveInsurance = strcasecmp($row['uraian'], 'JKK/JKM') === 0
+        && strcasecmp($old['uraian'] ?? '', 'JKK/JKM') === 0
+        && isset($old['harga_sat_'.$stage]) && (float)$old['harga_sat_'.$stage] === 0.0
+        && strtoupper($row['satuan']) === 'LS' && $row['pajak'] === 0.0
+        && $row['vol_'.$stage] === 1.0 && $row['harga_sat_'.$stage] === 0.0;
+      if (!$inactiveInsurance && (!$row['uraian'] || !$row['satuan'] || $row['vol_'.$stage] <= 0 || $row['harga_sat_'.$stage] <= 0)) {
+        throw new InvalidArgumentException('Uraian RAB ke-' . ($i + 1) . ' belum lengkap');
+      }
       $total += $row[('jumlah_'.$stage)];
     }
     unset($row);
@@ -403,6 +411,14 @@ class KontrakRealisasiService
           $this->db->update('rab_paket_neo', $values, 'WHERE id=? AND kontrak_id=?', [(int)$row['id'], $contractId]);
           $kept[] = (int)$row['id'];
         } else {
+          if (strcasecmp($row['uraian'], 'JKK/JKM') === 0 && strtoupper($row['satuan']) === 'LS' && $row['pajak'] === 0.0 && $row['vol_'.$stage] === 1.0) {
+            // Set the inactive stages to zero so Penawaran does not inherit the Negosiasi charge.
+            foreach (array_diff(['hps','penawaran','negoisasi'], [$stage]) as $inactiveStage) {
+              $values['vol_'.$inactiveStage] = 1;
+              $values['harga_sat_'.$inactiveStage] = 0;
+              $values['jumlah_'.$inactiveStage] = 0;
+            }
+          }
           $values['username_insert'] = $this->user['username'] ?? 'system';
           $values['tgl_insert'] = date('Y-m-d H:i:s');
           $kept[] = (int)$this->db->insert('rab_paket_neo', $values);

@@ -769,10 +769,7 @@ class KontrakModule extends BaseCrudModule {
         const stageLabels = {hps:"HPS",penawaran:"Penawaran",negoisasi:d.addendum_berlaku ? "RAB Berlaku" : "Negosiasi"};
         const stageRab = stage === "negoisasi" ? rab : (d.rab_awal || rab);
 		const rabRows = (stageRab.length || d.addendum_berlaku ? stageRab : [{}])
-			.map(
-				(x, i) => x.type==="KETERANGAN"?this.rabNoteRow(x):
-					`<tr><td><input type="hidden" value="${x.id || ""}" data-rab="id"><input value="${this.esc(x.nomor || i + 1)}" data-rab="nomor" required></td><td><textarea rows="2" data-rab="uraian" aria-label="Uraian pekerjaan" required>${this.esc(x.uraian || "")}</textarea></td><td><input value="${this.esc(x.satuan || "")}" data-rab="satuan" required></td><td><input type="number" min="0.000000000001" step="any" value="${Number(x[`vol_${stage}`] ?? 0)}" data-rab="volume" required></td><td><input type="number" min="0.01" step="any" value="${Number(x[`harga_sat_${stage}`] ?? 0)}" data-rab="harga_satuan" required></td><td><input type="number" min="0" max="100" step="any" value="${Number(x.pajak || 0)}" data-rab="pajak" aria-label="Pajak persen"></td><td data-rab-total>${this.money(x[`jumlah_${stage}`])}</td><td data-rab-weight>${Number(x.bobot || 0).toFixed(2)}%</td></tr>`,
-			)
+			.map((row, i) => row.type === "KETERANGAN" ? this.rabNoteRow(row) : this.rabRow(row, stage, i + 1))
 			.join("");
 		const scheduleByRab = new Map();
 		weeks.forEach((x) => {
@@ -809,7 +806,7 @@ class KontrakModule extends BaseCrudModule {
 		const docCards = this.uploadedDocumentCards(d.documents || [], d.can_manage_documents !== false);
 		$("#contractDeliveryContent")
 			.html(`<div class="contract-delivery-heading"><div><h3 class="ui header"><i class="tasks teal icon"></i><div class="content">RAB, Time Schedule & Kurva S<div class="sub header">${this.esc(d.contract?.nomor_kontrak || "")} · ${this.esc(d.contract?.uraian_kontrak || "")}</div></div></h3></div><button type="button" class="ui basic button" id="contractPrintSettings"><i class="print icon"></i>Pengaturan Cetak</button></div><div class="ui five item stackable menu contract-section-tabs"><a class="${activeTab === "rab" ? "active " : ""}blue item" data-tab="rab"><i class="calculator icon"></i>RAB</a><a class="${activeTab === "schedule" ? "active " : ""}teal item" data-tab="schedule"><i class="calendar alternate icon"></i>Jadwal & Kurva S</a><a class="${activeTab === "documents" ? "active " : ""}orange item" data-tab="documents"><i class="folder open icon"></i>Dokumen Terkait</a></div>
-			<div class="ui bottom attached ${activeTab === "rab" ? "active " : ""}tab segment" data-tab="rab"><div class="ui secondary menu contract-rab-toolbar"><div class="item"><button type="button" class="ui basic button" data-rab-settings><i class="sliders horizontal icon"></i>Pembulatan</button></div><div class="item"><button type="button" class="ui basic button" data-rab-import-settings><i class="upload icon"></i>Impor RAB</button></div><div class="right menu"><div class="item"><button type="button" class="ui primary button" data-offer-settings><i class="print icon"></i>Cetak Penawaran</button></div></div></div><form class="ui form" id="contractRabForm"><div class="ui three item menu">${['hps','penawaran','negoisasi'].map(k=>`<a class="${stage===k?'active ':''}item" data-rab-stage="${k}">${{hps:'HPS',penawaran:'Penawaran',negoisasi:'Negosiasi'}[k]}<br>${this.money(totals[k]?.total||0)}</a>`).join('')}</div><div class="ui positive message">${d.contract?.nilai_kontrak==null?"Nilai kontrak belum ditetapkan. Total RAB estimasi "+this.money(rab.reduce((sum,x)=>sum+Number(x.jumlah_negoisasi||0),0)):"Nilai kontrak "+this.money(d.contract.nilai_kontrak)}. Jumlah RAB sudah termasuk pajak; bobot dihitung dari setiap item terhadap total RAB.</div><div class="table-wrapper"><table class="ui compact celled table delivery-table contract-rab-table"><colgroup><col style="width:6%"><col style="width:34%"><col style="width:6%"><col style="width:9%"><col style="width:17%"><col style="width:6%"><col style="width:15%"><col style="width:7%"></colgroup><thead><tr><th>No</th><th>Uraian</th><th>Satuan</th><th>Volume</th><th>Harga Satuan Sebelum Pajak</th><th>Pajak %</th><th>Jumlah Termasuk Pajak</th><th>Bobot</th></tr></thead><tbody id="rabRows">${rabRows}</tbody></table></div><div class="ui buttons"><button type="button" class="ui button" data-delivery-action="add-rab"><i class="plus icon"></i>Tambah Baris</button><button type="button" class="ui button" data-delivery-action="add-rab-note"><i class="heading icon"></i>Tambah Keterangan</button><button type="button" class="ui primary button" data-delivery-action="save-rab"><i class="save icon"></i>Simpan RAB</button></div></form></div>
+			<div class="ui bottom attached ${activeTab === "rab" ? "active " : ""}tab segment" data-tab="rab"><div class="ui secondary menu contract-rab-toolbar"><div class="item"><button type="button" class="ui basic button" data-rab-settings><i class="sliders horizontal icon"></i>Pembulatan</button></div><div class="item"><button type="button" class="ui basic button" data-rab-import-settings><i class="upload icon"></i>Impor RAB</button></div><div class="item"><button type="button" class="ui basic button" data-delivery-action="rab-insurance"><i class="calculator icon"></i>Tambah JKK/JKM</button></div><div class="right menu"><div class="item"><button type="button" class="ui primary button" data-offer-settings><i class="print icon"></i>Cetak Penawaran</button></div></div></div><form class="ui form" id="contractRabForm"><div class="ui three item menu">${['hps','penawaran','negoisasi'].map(k=>`<a class="${stage===k?'active ':''}item" data-rab-stage="${k}">${{hps:'HPS',penawaran:'Penawaran',negoisasi:'Negosiasi'}[k]}<br>${this.money(totals[k]?.total||0)}</a>`).join('')}</div><div class="ui positive message">${d.contract?.nilai_kontrak==null?"Nilai kontrak belum ditetapkan. Total RAB estimasi "+this.money(rab.reduce((sum,x)=>sum+Number(x.jumlah_negoisasi||0),0)):"Nilai kontrak "+this.money(d.contract.nilai_kontrak)}. Jumlah RAB sudah termasuk pajak; bobot dihitung dari setiap item terhadap total RAB.</div><div class="table-wrapper"><table class="ui compact celled table delivery-table contract-rab-table"><colgroup><col style="width:6%"><col style="width:34%"><col style="width:6%"><col style="width:9%"><col style="width:17%"><col style="width:6%"><col style="width:15%"><col style="width:7%"></colgroup><thead><tr><th>No</th><th>Uraian</th><th>Satuan</th><th>Volume</th><th>Harga Satuan Sebelum Pajak</th><th>Pajak %</th><th>Jumlah Termasuk Pajak</th><th>Bobot</th></tr></thead><tbody id="rabRows">${rabRows}</tbody></table></div><div class="ui buttons"><button type="button" class="ui button" data-delivery-action="add-rab"><i class="plus icon"></i>Tambah Baris</button><button type="button" class="ui button" data-delivery-action="add-rab-note"><i class="heading icon"></i>Tambah Keterangan</button><button type="button" class="ui primary button" data-delivery-action="save-rab"><i class="save icon"></i>Simpan RAB</button></div></form></div>
 			<div class="ui bottom attached ${activeTab === "schedule" ? "active " : ""}tab segment" data-tab="schedule"><form class="ui form" id="contractScheduleForm"><div class="ui info message"><div class="header">Jadwal disusun per item RAB</div><p>Rencana dan realisasi setiap item dicatat per minggu/periode. Kurva S kontrak dihitung dari bobot item RAB × progres kumulatif item.</p></div><div class="s-chart">${bars || '<div class="ui message">Belum ada Kurva S tersimpan.</div>'}</div>${scheduleGroups || '<div class="ui warning message">Simpan RAB terlebih dahulu agar Time Schedule dapat dibuat per item RAB.</div>'}<button type="button" class="ui teal button" data-delivery-action="save-schedule" ${rab.length ? "" : "disabled"}><i class="save icon"></i>Simpan Time Schedule</button></form></div>
 			<div class="ui bottom attached ${activeTab === "documents" ? "active " : ""}tab segment" data-tab="documents"><div class="ui info message">Dokumen kontrak disusun per kontrak dan jenis dokumen: Kontrak, SPK, SPMK, SSKK, SSUK, RAB, Jadwal, Kurva S, gambar, BAST, PHO/FHO, adendum, jaminan, dan laporan.</div>${d.can_manage_documents !== false ? this.documentUploadForm() : ""}${docCards}</div>`);
 		$("#contractDeliveryContent .contract-section-tabs").append(`<a class="${activeTab === "procurement" ? "active " : ""}violet item" data-tab="procurement"><i class="file signature icon"></i>Dokumen Pengadaan</a>`);
@@ -834,8 +831,8 @@ class KontrakModule extends BaseCrudModule {
 		this.resizeRabDescriptions();
 		$("#contractDocumentForm .ui.dropdown").dropdown();
 		this.initContractCalendars($("#contractDeliveryContent"));
-        if(d.can_manage_documents===false){$("#contractRabForm, #contractScheduleForm").find(":input").prop("disabled",true);$('[data-delivery-action="import"],#contractPrintSettings').prop("disabled",true).addClass("disabled");}
-		const rabActions = $('[data-delivery-action="import"],[data-rab-settings],[data-rab-import-settings]');
+        if(d.can_manage_documents===false){$("#contractRabForm, #contractScheduleForm").find(":input").prop("disabled",true);$('[data-delivery-action="import"],[data-delivery-action="rab-insurance"],#contractPrintSettings').prop("disabled",true).addClass("disabled");}
+		const rabActions = $('[data-delivery-action="import"],[data-rab-settings],[data-rab-import-settings],[data-delivery-action="rab-insurance"]');
 		if (d.addendum_mengunci_rab || d.addendum_berlaku) {
 			$("#contractRabForm").find(":input").prop("disabled",true);
 			rabActions.prop("disabled",true).addClass("disabled");
@@ -890,6 +887,66 @@ class KontrakModule extends BaseCrudModule {
 
 	resizeRabDescriptions() {
 		$('#rabRows textarea[data-rab="uraian"]:visible').each((_,input)=>{input.style.height="auto";input.style.height=`${input.scrollHeight+2}px`;});
+	}
+
+	rabRow(x = {}, stage = this.rabStage || 'negoisasi', number = '') {
+		const isInsurance = /^JKK\/JKM$/i.test((x.uraian || '').trim());
+		return `<tr><td><input type="hidden" value="${x.id || ''}" data-rab="id"><input value="${this.esc(x.nomor || number)}" data-rab="nomor" required></td><td><textarea rows="2" data-rab="uraian" aria-label="Uraian pekerjaan" required>${this.esc(x.uraian || '')}</textarea></td><td><input value="${this.esc(x.satuan || '')}" data-rab="satuan" required></td><td><input type="number" min="0.000000000001" step="any" value="${x[`vol_${stage}`] ?? ''}" data-rab="volume" required></td><td><input type="number" min="${isInsurance ? '0' : '0.01'}" step="any" value="${x[`harga_sat_${stage}`] ?? ''}" data-rab="harga_satuan" required></td><td><input type="number" min="0" max="100" step="any" value="${Number(x.pajak || 0)}" data-rab="pajak" aria-label="Pajak persen"></td><td data-rab-total>${this.money(x[`jumlah_${stage}`])}</td><td data-rab-weight>${Number(x.bobot || 0).toFixed(2)}%</td></tr>`;
+	}
+
+	rabInsuranceCalculation() {
+		const stage = this.rabStage || 'negoisasi';
+		const matches = [];
+		let base = 0;
+		$('#rabRows tr:not(.rab-note-row)').each((_, tr) => {
+			const row = $(tr);
+			const value = key => row.find(`[data-rab="${key}"]`).val();
+			if (/(?:^|[\s/])JKK\s*[/\-]\s*JKM\b/i.test(value('uraian') || '')) {
+				matches.push(row);
+				return;
+			}
+			const net = Number(value('volume')) * Number(value('harga_satuan'));
+			if (Number(value('pajak')) > 0 && net > 0) base += stage === 'hps' ? net : Math.round((net + Number.EPSILON) * 100) / 100;
+		});
+		const bands = [[0, 100e6, 0.24], [100e6, 500e6, 0.19], [500e6, 1e9, 0.15], [1e9, 5e9, 0.12], [5e9, Infinity, 0.1]]
+			.map(([from, to, rate]) => ({from, to, rate, base: Math.max(0, Math.min(base, to) - from)}));
+		const amount = Math.round((bands.reduce((sum, band) => sum + band.base * band.rate / 100, 0) + Number.EPSILON) * 100) / 100;
+		return {stage, base, bands, amount, matches};
+	}
+
+	openRabInsurance() {
+		const {stage, base, bands, amount, matches} = this.rabInsuranceCalculation();
+		const label = {hps: 'HPS', penawaran: 'Penawaran', negoisasi: 'Negosiasi'}[stage];
+		const money = value => `Rp${value.toLocaleString('id-ID', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+		const rates = bands.map(({from, to, rate, base}) => `<tr><td>${from ? `Di atas ${this.money(from)}` : 'Mulai Rp0'}${Number.isFinite(to) ? ` sampai ${this.money(to)}` : ''}</td><td>${rate.toLocaleString('id-ID')}%</td><td>${money(base)}</td></tr>`).join('');
+		const invalid = !Number.isFinite(amount) || amount <= 0 || matches.length > 1;
+		const message = matches.length > 1 ? 'Ada lebih dari satu baris JKK/JKM. Periksa rinciannya terlebih dahulu.' : 'Isi volume, harga satuan, dan pajak pada rincian yang menjadi dasar perhitungan.';
+		this.contractSettingsSidebar(`JKK/JKM ${label}`, `<p>Dasar perhitungan adalah jumlah sebelum pajak dari baris ${label} dengan tarif pajak di atas 0%. Tarif berikut diterapkan bertingkat dan hasilnya dibulatkan ke dua desimal.</p><p><b>Dasar perhitungan</b> ${money(base)}</p><table class="ui compact celled table"><thead><tr><th>Lapisan nilai</th><th>Tarif</th><th>Dasar</th></tr></thead><tbody>${rates}</tbody></table><p><b>JKK/JKM</b> ${money(amount)} · volume 1 LS · pajak 0%</p>${invalid ? `<p class="ui warning message">${message}</p>` : ''}<button type="button" class="ui fluid primary button" data-delivery-action="apply-rab-insurance" data-insurance-stage="${stage}" ${invalid ? 'disabled' : ''}>${matches.length === 1 ? 'Perbarui' : 'Tambah'} JKK/JKM di ${label}</button>`);
+	}
+
+	applyRabInsurance(stage) {
+		const calculation = this.rabInsuranceCalculation();
+		if (calculation.stage !== stage) { this.openRabInsurance(); return; }
+		const {amount, matches} = calculation;
+		if (!Number.isFinite(amount) || amount <= 0 || matches.length > 1) { this.openRabInsurance(); return; }
+		let row = matches[0];
+		if (row) {
+			if (Number(row.find('[data-rab="pajak"]').val()) !== 0 || String(row.find('[data-rab="satuan"]').val()).trim().toUpperCase() !== 'LS') {
+				Toast.error('Periksa baris JKK/JKM yang ada. Satuan harus LS dan pajak harus 0%.');
+				return;
+			}
+			row.find('[data-rab="volume"]').val(1);
+			row.find('[data-rab="harga_satuan"]').val(amount);
+		} else {
+			const numbers = $('#rabRows [data-rab="nomor"]').map((_, input) => Number(input.value) || 0).get();
+			row = $(this.rabRow({uraian: 'JKK/JKM', satuan: 'LS', [`vol_${stage}`]: 1, [`harga_sat_${stage}`]: amount}, stage, Math.max(0, ...numbers) + 1));
+			$('#rabRows').append(row);
+		}
+		this.rabDirty = true;
+		this.recalculateRabTotals();
+		this.closeContractSettings();
+		this.resizeRabDescriptions();
+		row.find('[data-rab="harga_satuan"]').trigger('focus');
 	}
 
 	recalculateRabTotals() {
@@ -1242,9 +1299,15 @@ class KontrakModule extends BaseCrudModule {
 		if(a==="add-rab-note"){$("#rabRows").append(this.rabNoteRow({}));return;}
 		if(["rab-note-up","rab-note-down","rab-note-delete"].includes(a)){const row=button.closest("tr");if(a==="rab-note-up")row.prev().before(row);else if(a==="rab-note-down")row.next().after(row);else row.remove();return;}
 		if (a === "add-rab") {
-			$("#rabRows").append(
-				'<tr><td><input type="hidden" data-rab="id"><input data-rab="nomor" required></td><td><textarea rows="2" data-rab="uraian" aria-label="Uraian pekerjaan" required></textarea></td><td><input data-rab="satuan" required></td><td><input type="number" min="0.000000000001" step="any" data-rab="volume" required></td><td><input type="number" min="0.01" step="any" data-rab="harga_satuan" required></td><td><input type="number" min="0" max="100" step="any" value="0" data-rab="pajak" aria-label="Pajak persen"></td><td data-rab-total>-</td><td data-rab-weight>-</td></tr>',
-			);
+			$("#rabRows").append(this.rabRow());
+			return;
+		}
+		if (a === "rab-insurance") {
+			this.openRabInsurance();
+			return;
+		}
+		if (a === "apply-rab-insurance") {
+			this.applyRabInsurance(button.data("insurance-stage"));
 			return;
 		}
 		if (a === "add-week") {
