@@ -4,6 +4,8 @@ require_once __DIR__.'/BudgetDetailAccess.php';
 
 final class OpdMenuAccess
 {
+  public const SAKIP_EDITORS = ['admin_opd', 'kepala_opd', 'pa_kpa'];
+  public const WORKFLOW_EDITORS = ['admin_wilayah', ...self::SAKIP_EDITORS];
   public const MAP_MANAGERS = ['admin_opd', 'kepala_opd', 'pa_kpa'];
   public const USER_MANAGERS = ['super_admin', 'admin_wilayah', 'admin_opd', 'kepala_opd', 'pa_kpa'];
   public const PERSONNEL_READERS = ['super_admin', 'admin_wilayah', 'tapd', 'admin_opd', 'kepala_opd', 'pa_kpa'];
@@ -82,7 +84,7 @@ final class OpdMenuAccess
       }
       $sakipProfiles = ['iku_opd', 'pohon_kinerja', 'perjanjian_kinerja', 'perjanjian_kinerja_detail', 'pengukuran_kinerja', 'evaluasi_renstra', 'evaluasi_renja', 'renja_kinerja'];
       if (in_array($referenceProfile, $sakipProfiles, true)) {
-        if (!in_array($role, ['admin_opd', 'kepala_opd', 'pa_kpa'], true)) throw new Exception('Dokumen SAKIP hanya dapat dikelola pengelola OPD; role lain memperoleh akses baca sesuai lingkup.');
+        if (!in_array($role, self::SAKIP_EDITORS, true)) throw new Exception('Dokumen SAKIP hanya dapat dikelola pengelola OPD; role lain memperoleh akses baca sesuai lingkup.');
         return;
       }
     }
@@ -139,7 +141,7 @@ final class OpdMenuAccess
       'SAKIP & Kinerja' => ['IKU OPD' => 'iku_opd', 'Pohon Kinerja' => 'pohon_kinerja',
         'Target Renja' => 'renja_kinerja', 'Perjanjian Kinerja' => 'perjanjian_kinerja',
         'Indikator PK' => 'perjanjian_kinerja_detail', 'Pengukuran Kinerja' => 'pengukuran_kinerja',
-        'Evaluasi Renja' => 'evaluasi_renja', 'Evaluasi Renstra' => 'evaluasi_renstra'],
+        'Evaluasi Renja' => 'evaluasi_renja', 'Evaluasi Renstra' => 'evaluasi_renstra', 'Alur Kerja' => '@alur-kerja'],
       'Kepegawaian' => [
         'Struktur Organisasi' => '@structure', 'Data ASN' => 'asn', 'PPPK' => 'pppk',
         'Riwayat Jabatan' => 'riwayat_jabatan', 'Riwayat Pangkat' => 'riwayat_pangkat',
@@ -188,6 +190,7 @@ final class OpdMenuAccess
               '@private-message' => ['add','own_delete'],
               '@profile' => ['edit'],
               '@financial-report' => in_array($role, RealisasiKeuanganService::REVIEW_ROLES, true) ? ['approve_finance'] : [],
+              '@alur-kerja' => in_array($role, self::WORKFLOW_EDITORS, true) ? ['add','edit','delete'] : [],
               '@report' => [],
               default => self::tableActions($role, $profiles[$profile]['table'], $profile),
             };

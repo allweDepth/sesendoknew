@@ -1,6 +1,8 @@
 <!-- FLYOUT GLOBAL -->
 <div class="ui right vertical sidebar sidebarkanan">
 
+  <div data-workflow-inspector-slot hidden></div>
+
   <div class="flyout-container">
 
     <div class="flyout-body ui basic segment">

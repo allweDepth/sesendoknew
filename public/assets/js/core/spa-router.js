@@ -214,7 +214,7 @@ class SpaRouter {
 				// generic Kepegawaian module here would replace its fragment.
 				const routeUrl = window.appRoutePath ? window.appRoutePath(url) : url;
 				const routePath = routeUrl.split(/[?#]/)[0];
-				if (routePath !== "/kepegawaian/struktur" && !routePath.startsWith("/maps") && window.app?.loadModule) {
+				if (routePath !== "/kepegawaian/struktur" && routePath !== "/sakip/alur-kerja" && !routePath.startsWith("/maps") && window.app?.loadModule) {
 					window.app.loadModule(url);
 				}
 

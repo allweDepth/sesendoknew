@@ -6,6 +6,7 @@ final class RequestGuard
   // importPage do not establish whether a route changes application data.
   private const POST_ACTIONS = [
     'AuthController' => ['login', 'logout', 'register'],
+    'AlurKerjaController' => ['save', 'delete', 'copy', 'paste'],
     'MapsController' => ['saveGeometry', 'saveStyle', 'upload', 'delete'],
     'DynamicController' => ['import'],
     'KontrakController' => ['saveRealization', 'deleteRealizationDocument', 'saveItems',

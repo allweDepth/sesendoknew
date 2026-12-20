@@ -164,6 +164,12 @@ return [
   '/standar_harga/import_sipd' => ['StandarHargaController', 'importSipd'],
 
   /* Laporan SAKIP menampilkan uraian relasi, bukan ID/kode mentah. */
+  '/sakip/alur-kerja' => ['AlurKerjaController', 'index'],
+  '/sakip/alur-kerja/simpan' => ['AlurKerjaController', 'save'],
+  '/sakip/alur-kerja/hapus' => ['AlurKerjaController', 'delete'],
+  '/sakip/alur-kerja/ekspor' => ['AlurKerjaController', 'export'],
+  '/sakip/alur-kerja/salin' => ['AlurKerjaController', 'copy'],
+  '/sakip/alur-kerja/tempel' => ['AlurKerjaController', 'paste'],
   '/sakip/export_pdf' => ['SakipController', 'exportPdf'],
   '/sakip/pohon_kinerja_pdf' => ['SakipController', 'performanceTreePdf'],
 
