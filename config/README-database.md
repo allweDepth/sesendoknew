@@ -82,13 +82,24 @@ masukkan kode yang tampil di perangkat aktif ke pengaturan perangkat tepercaya.
 Browser tepercaya membungkus ulang kunci pesan dengan kunci publik perangkat
 aktif. Kunci privat tepercaya tidak ditransfer. Pesan yang dipindahkan menjadi
 riwayat perangkat aktif. Perangkat tepercaya dapat diaktifkan kembali melalui
-pengaturan. Memindah
-hostname, mengganti profil browser, atau menghapus data situs dapat
+pengaturan. Memindah hostname, mengganti profil browser, atau menghapus data situs dapat
 menghilangkan akses ke kunci lama.
 
 Akses browser pada Synology memakai HTTPS. Verifikasi perangkat menggunakan
-RSA-OAEP SHA-256 melalui ekstensi OpenSSL pada PHP 8.5 atau perintah
-`openssl pkeyutl` melalui `proc_open` pada versi PHP sebelumnya.
+RSA-OAEP SHA-256 melalui phpseclib yang disertakan di vendor. Deploy
+composer.json, composer.lock dan vendor bersama layanan perangkat. Tidak perlu
+mengaktifkan proc_open pada Web Station.
+
+Untuk penggantian dari localhost dengan tabel sementara, jalankan
+`php84 scripts/prepare_wallchat_restore.php zzn125_` di NAS setelah memeriksa
+data sumber, sebelum memasang trigger dan menukar tabel. Sesuaikan awalan
+dengan nama tabel sementara. Langkah ini hanya mempertahankan perangkat
+sekunder aktif dengan identitas akun dan kunci tepercaya yang identik bila
+nomor perangkat tersebut belum digunakan di sumber. Periksa lima kolom
+perangkat yang berubah di tabel pengguna secara terpisah dari data sumber.
+Impor SQL langsung melewati langkah ini. Jika perangkat tidak lagi cocok,
+pemilik akun perlu memilih **Gunakan perangkat ini**. Verifikasi tetap
+memerlukan kunci privat di browser. Jangan menyalin kunci privat antarserver.
 
 ### TURN pada Synology
 

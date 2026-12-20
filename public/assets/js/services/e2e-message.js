@@ -81,6 +81,7 @@
 				const active = keys[userId];
 				const candidate = active ? await loadKey(db, name + ":" + active.n) : null;
 				if (matches(candidate)) key = candidate;
+				if (!matches(key) && trustedKey) key = await loadKey(db, name + ":" + trustedKey.n);
 				if (!matches(key)) key = await loadKey(db, "rsa-v1");
 				if (!matches(key)) {
 					throw new Error("Gunakan perangkat ini untuk pesan dan panggilan baru melalui pengaturan perangkat.");
@@ -145,12 +146,23 @@
 			const data = { action };
 			if (action === "toggle") data.enabled = enabled ? "1" : "0";
 			if (action === "new") {
-				const { secondary_key: secondary } = await request("/wallchat/key");
+				const { secondary_key: secondary, trusted_key: trusted } = await request("/wallchat/key");
 				const db = await openDatabase();
 				try {
-					const candidate = secondary ? await loadKey(db, `rsa-v1:${userId}:${secondary.n}`) : null;
-					const key = candidate || await generateIdentity();
-					await saveFirstKey(db, `rsa-v1:${userId}:${key.pub.n}`, key);
+					// Reuse this site's key only after the user explicitly chose this device.
+					const slot = `rsa-v1:${userId}:`;
+					const previous = trusted && await loadKey(db, slot + "selected:" + trusted.n);
+					const candidate = secondary && await loadKey(db, slot + secondary.n);
+					const key = candidate || (previous && await loadKey(db, slot + previous)) || await generateIdentity();
+					await saveFirstKey(db, slot + key.pub.n, key);
+					if (trusted) {
+						await new Promise((resolve, reject) => {
+							const tx = db.transaction("identity", "readwrite");
+							tx.objectStore("identity").put(key.pub.n, slot + "selected:" + trusted.n);
+							tx.oncomplete = resolve;
+							tx.onabort = () => reject(tx.error);
+						});
+					}
 					data.public_key = JSON.stringify(key.pub);
 				} finally {
 					db.close();

@@ -9,6 +9,12 @@ SSH_OPTS=(-o StrictHostKeyChecking=accept-new)
 cd "$(dirname "$0")/.."
 
 FILES=(
+  composer.json
+  composer.lock
+  vendor/phpseclib/
+  vendor/paragonie/
+  vendor/composer/
+  vendor/autoload.php
   app/Core/Auth.php
   app/Core/DB.php
   app/Services/DynamicTableService.php
@@ -82,6 +88,7 @@ FILES=(
   public/assets/js/services/wallchat-call.js
   public/index.php
   routes/web.php
+  scripts/prepare_wallchat_restore.php
   scripts/export_database_portable.sh
   scripts/setup_turn_synology.sh
   scripts/turn/compose.yaml

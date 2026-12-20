@@ -31,6 +31,7 @@ class MessengerModule {
 		this.deviceModal.find(".ui.checkbox").checkbox();
 		this.bindPrivateChat();
 		this.syncCurrentAccess();
+		window.E2EMessage.forgetVerification(this.userId);
 		this.unlockDevice();
 		this.timerTick = setInterval(() => { if (!document.hidden) this.tickChat(); }, 250);
 		this.chatTimer = setInterval(() => {
@@ -96,11 +97,12 @@ class MessengerModule {
 			});
 	}
 
-	async unlockDevice() {
+	async unlockDevice(reportFailure = false) {
 		try {
 			const state = await window.E2EMessage.init(this.userId);
 			if (window.activeMessenger !== this) return false;
 			if (!state.enabled) throw new Error("Pesan Pribadi dinonaktifkan. Aktifkan dari perangkat tepercaya.");
+			if (!state.verified) throw new Error("Verifikasi perangkat belum selesai. Coba lagi.");
 			this.deviceReady = true;
 			this.deviceActive = state.active;
 			this.syncCurrentAccess();
@@ -109,6 +111,7 @@ class MessengerModule {
 			return true;
 		} catch (error) {
 			if (window.activeMessenger === this) this.lockDevice(error.message);
+			if (reportFailure) throw error;
 			return false;
 		}
 	}
@@ -158,8 +161,10 @@ class MessengerModule {
 			transfer.hidden = restore.hidden;
 			code.hidden = !state.enabled || !state.history_code;
 			code.querySelector("code").textContent = state.history_code?.match(/.{1,4}/g).join("-") || "";
+			return state;
 		} catch (error) {
 			status.textContent = error.message;
+			return null;
 		}
 	}
 
@@ -174,8 +179,11 @@ class MessengerModule {
 			await window.E2EMessage.configureDevice(this.userId, action, enabled);
 			if (window.activeMessenger !== this) return;
 			this.lockDevice(enabled ? "Memverifikasi perangkat…" : "Pesan Pribadi dinonaktifkan.");
-			if (enabled) await this.unlockDevice();
-			await this.refreshDeviceSettings();
+			if (enabled) await this.unlockDevice(true);
+			const state = await this.refreshDeviceSettings();
+			if (!state || state.enabled !== enabled || (enabled && !state.verified) || (action !== "toggle" && !state.active)) {
+				throw new Error("Status perangkat belum sesuai. Periksa koneksi dan coba lagi.");
+			}
 			this.setDialogFeedback("#privateDeviceFeedback", "Pengaturan disimpan.");
 		} catch (error) {
 			this.setDialogFeedback("#privateDeviceFeedback", error.message, true);
@@ -247,6 +255,7 @@ class MessengerModule {
 				this.friends = data.friends;
 				this.groups = data.groups;
 				if (this.deviceActive && !data.device_active) this.call.finish(null, false);
+				this.recheckingDevice = false;
 				this.deviceActive = data.device_active;
 				if (changed) {
 					this.renderFriends();
@@ -264,6 +273,11 @@ class MessengerModule {
 			error: (response, xhr) => {
 				if (xhr.status === 423) {
 					this.lockDevice(response.message);
+					if (!this.recheckingDevice) {
+						this.recheckingDevice = true;
+						window.E2EMessage.forgetVerification(this.userId);
+						this.unlockDevice();
+					}
 					return;
 				}
 				if (!this.lastConversations) {

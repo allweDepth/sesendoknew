@@ -1,5 +1,7 @@
 <?php
 
+use phpseclib3\Crypt\RSA;
+
 final class WallchatDeviceService
 {
     public function __construct(private DB $db)
@@ -20,9 +22,19 @@ final class WallchatDeviceService
         $proof = $_SESSION['wallchat_device'] ?? [];
         if (($proof[0] ?? null) !== (int)$account['id']) return null;
         $epoch = $proof[1] ?? null;
-        return $epoch === (int)$account['message_device_epoch']
-            || ($account['message_trusted_epoch'] !== null && $epoch === (int)$account['message_trusted_epoch'])
-            ? $epoch : null;
+        return is_int($epoch) && self::matchesBinding($account, $epoch, $proof[2] ?? null) ? $epoch : null;
+    }
+
+    // Restores may reuse an epoch for a different device. Never trust an epoch alone.
+    private static function matchesBinding(array $account, int $epoch, ?string $binding): bool
+    {
+        if ($binding === null) return false;
+        foreach (['message_device_epoch' => 'message_public_key', 'message_trusted_epoch' => 'message_trusted_key'] as $field => $key) {
+            if ($account[$field] === null || (int)$account[$field] !== $epoch) continue;
+            $stored = json_decode($account[$key] ?? '', true);
+            return isset($stored['n']) && hash_equals(hash('sha256', $stored['n']), $binding);
+        }
+        return false;
     }
 
     public function isTrusted(array $account): bool
@@ -94,6 +106,7 @@ final class WallchatDeviceService
         $pending = array_filter($_SESSION['wallchat_challenge'] ?? [], static fn(array $entry): bool => $entry['expires'] >= time());
         $pending[hash('sha256', $nonce)] = [
             'user' => $user, 'epoch' => $epoch, 'expires' => time() + 120,
+            'binding' => hash('sha256', $key['n']),
         ];
         $_SESSION['wallchat_challenge'] = array_slice($pending, -8, null, true);
         return base64_encode($encrypted);
@@ -107,10 +120,9 @@ final class WallchatDeviceService
         unset($_SESSION['wallchat_challenge'][$fingerprint]);
         $account = $this->account($user);
         if (!$challenge || !$account || $challenge['user'] !== $user || $challenge['expires'] < time()
-            || ($challenge['epoch'] !== (int)$account['message_device_epoch']
-                && ($account['message_trusted_epoch'] === null || $challenge['epoch'] !== (int)$account['message_trusted_epoch']))) return false;
+            || !self::matchesBinding($account, $challenge['epoch'], $challenge['binding'] ?? null)) return false;
 
-        $_SESSION['wallchat_device'] = [$user, $challenge['epoch']];
+        $_SESSION['wallchat_device'] = [$user, $challenge['epoch'], $challenge['binding']];
         return true;
     }
 
@@ -197,37 +209,10 @@ final class WallchatDeviceService
 
     private function encryptChallenge(array $key, #[SensitiveParameter] string $nonce): string
     {
-        $modulus = base64_decode(strtr($key['n'], '-_', '+/'), true);
-        $der = "\x30\x82\x01\x8a\x02\x82\x01\x81\x00" . $modulus . "\x02\x03\x01\x00\x01";
-        $pem = "-----BEGIN RSA PUBLIC KEY-----\n" . chunk_split(base64_encode($der), 64, "\n") . "-----END RSA PUBLIC KEY-----\n";
-        if (PHP_VERSION_ID >= 80500 && function_exists('openssl_public_encrypt')) {
-            if (openssl_public_encrypt($nonce, $encrypted, $pem, OPENSSL_PKCS1_OAEP_PADDING, 'sha256')) return $encrypted;
-            throw new RuntimeException('Kunci perangkat tidak dapat digunakan');
-        }
-
-        // Older Web Station PHP versions do not expose the OAEP digest parameter.
-        if (!function_exists('proc_open')) throw new RuntimeException('Verifikasi perangkat memerlukan OpenSSL SHA-256');
-        $public = tmpfile();
-        if (!$public) throw new RuntimeException('Verifikasi perangkat tidak tersedia');
-        try {
-            fwrite($public, $pem);
-            fflush($public);
-            $process = proc_open([
-                'openssl', 'pkeyutl', '-encrypt', '-pubin', '-inkey', stream_get_meta_data($public)['uri'],
-                '-pkeyopt', 'rsa_padding_mode:oaep', '-pkeyopt', 'rsa_oaep_md:sha256',
-                '-pkeyopt', 'rsa_mgf1_md:sha256',
-            ], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'a']], $pipes);
-            if (!is_resource($process)) throw new RuntimeException('OpenSSL tidak dapat dijalankan');
-            fwrite($pipes[0], $nonce);
-            fclose($pipes[0]);
-            $encrypted = stream_get_contents($pipes[1]);
-            fclose($pipes[1]);
-            if (proc_close($process) !== 0 || !is_string($encrypted) || strlen($encrypted) !== 384) {
-                throw new RuntimeException('Kunci perangkat tidak dapat digunakan');
-            }
-            return $encrypted;
-        } finally {
-            fclose($public);
-        }
+        // Same WebCrypto-compatible OAEP parameters on CLI and Web Station, without shell access.
+        require_once __DIR__ . '/../../vendor/autoload.php';
+        $public = RSA::loadFormat('JWK', json_encode($key, JSON_THROW_ON_ERROR));
+        return $public->withPadding(RSA::ENCRYPTION_OAEP)
+            ->withHash('sha256')->withMGFHash('sha256')->encrypt($nonce);
     }
 }
