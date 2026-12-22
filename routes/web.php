@@ -31,6 +31,7 @@ return [
   '/kontrak/addendum' => ['KontrakController', 'addendumRead'],
   '/kontrak/addendum/mutate' => ['KontrakController', 'addendumMutate'],
   '/kontrak/addendum/file' => ['KontrakController', 'addendumDownload'],
+  '/kontrak/addendum/pdf' => ['KontrakController', 'addendumPdf'],
   '/kontrak/rab/total' => ['KontrakController','saveRabTotal'],
   '/kontrak/rab/save' => ['KontrakController', 'saveRab'],
   '/kontrak/schedule/save' => ['KontrakController', 'saveSchedule'],

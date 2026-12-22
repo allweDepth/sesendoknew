@@ -12,7 +12,7 @@ function rejectedAddendum(callable $operation, string $message): void
 {
     try {
         $operation();
-    } catch (InvalidArgumentException | ContractAssignmentAccessDenied $error) {
+    } catch (InvalidArgumentException | DomainException | ContractAssignmentAccessDenied $error) {
         checkAddendum(str_contains($error->getMessage(), $message), $error->getMessage());
         return;
     }
@@ -53,7 +53,7 @@ try {
     $id = $admin->mutate($contract,['action'=>'create','nomor'=>'ADD-1','tanggal'=>'2026-11-01'],null);
     $row = $admin->read($contract,$id)['addendum'];
     checkAddendum(count($row['rab_awal']) === 1, 'RAB negosiasi awal tersalin');
-    rejectedAddendum(fn() => $admin->mutate($contract,['action'=>'create'],null), 'Selesaikan draf');
+    rejectedAddendum(fn() => $admin->mutate($contract,['action'=>'create'],null), 'Selesaikan penyusunan');
     $mutate = static function (ContractAddendumService $service, string $action, array $input = []) use ($contract,$id): int {
         $version = $service->read($contract,$id)['addendum']['versi'];
         return $service->mutate($contract,$input+['id'=>$id,'action'=>$action,'versi'=>$version],null);
@@ -62,7 +62,7 @@ try {
         'nomor'=>'ADD-1','tanggal'=>'2026-11-01','jenis'=>['volume'],'alasan'=>'Hasil pengukuran',
         'pasal'=>'Lampiran volume','sebelum'=>'10 m','sesudah'=>'11 m','verifikator'=>'Tim teknis','kompetisi'=>true,
     ]);
-    rejectedAddendum(fn() => $admin->mutate($contract,['id'=>$id,'action'=>'delete','versi'=>1],null), 'Draf berubah');
+    rejectedAddendum(fn() => $admin->mutate($contract,['id'=>$id,'action'=>'delete','versi'=>1],null), 'Data telah berubah');
     rejectedAddendum(fn() => $mutate($admin,'finalize'), 'Finalisasi tersedia');
     rejectedAddendum(fn() => $mutate($signer,'finalize'), 'RAB hasil negosiasi');
     $proposal = array_replace($row['rab_awal'][0],['volume'=>12]);
@@ -115,8 +115,22 @@ try {
     };
     $nextMutation($admin,'save',[
         'nomor'=>'ADD-2','tanggal'=>'2026-11-02','jenis'=>['volume'],'alasan'=>'Hasil evaluasi kedua',
-        'pasal'=>'Lampiran volume','sebelum'=>'11 m','sesudah'=>'10,8 m','verifikator'=>'Tim teknis','kompetisi'=>true,
+        'pasal'=>'Lampiran volume','sebelum'=>'11 m','sesudah'=>'10,8 m','verifikator'=>'Tim teknis','kompetisi'=>true,'scm'=>true,
     ]);
+    $nextMutation($admin,'document-data',['tingkat_scm'=>'3']);
+    $nextMutation($admin,'document-data',[
+        'nomor_peringatan_3'=>'PK-III', 'tanggal_peringatan_3'=>'2026-11-01', 'progres_realisasi_3'=>'87.25',
+        'target_uji_3'=>'100','hasil_uji_3'=>'100','tempat_scm_3'=>'Kantor PPK',
+    ]);
+    $critical = $admin->read($contract,$next);
+    checkAddendum($critical['tingkat_scm'] === 3 && isset($critical['dokumen']['peringatan_1'],$critical['dokumen']['scm_3']) &&
+        $critical['checklist']['scm_3'][1] && $critical['addendum']['perubahan']['data_dokumen']['hasil_uji_3'] === '100',
+        'Surat peringatan dan kelengkapan SCM mengikuti tingkat yang dipilih');
+    checkAddendum($critical['sumber_dokumen']['surat_awal_1'][0] === 'FRM-01 / SOP/UPM/DJBM-110 Rev.02' &&
+        $critical['sumber_dokumen']['peringatan_1'][0] === 'FRM-05 / SOP/UPM/DJBM-110 Rev.02' &&
+        $critical['sumber_dokumen']['uji_scm_3'][0] === 'FRM-12 / SOP/UPM/DJBM-110 Rev.02' &&
+        !$critical['checklist']['peringatan_3'][1], 'Urutan surat peringatan dan evaluasi mengikuti lampiran Rev.02');
+    rejectedAddendum(fn()=>$admin->documentPdf($contract,$next,'peringatan_3',true),'target uji coba tidak tercapai');
     $nextMutation($admin,'negotiation',['rows'=>[array_replace($proposal,['volume'=>10])]]);
     foreach ($admin->read($contract,$next)['checklist'] as $category=>[$label,$required]) {
         if (!$required) continue;
@@ -187,6 +201,72 @@ try {
         [['tahap'=>'dpa','anggaran_id'=>$budget,'jumlah'=>201]]),'melebihi alokasi addendum');
     checkAddendum($admin->read($multi,$oldFinal)['addendum'] === $legacyArchive,'Penerapan arsip lama tidak menulis ulang datanya');
 
+    foreach (['surat','penugasan','pemeriksaan','justek','laporan_pengawas','uji_kewenangan','rab_perubahan','cco',
+              'negosiasi','addendum','matriks','surat_awal_1','peringatan_1','peringatan_3','scm_3','rencana_scm_3','hadir_scm_3','uji_scm_3',
+              'laporan_scm_3','simak_scm_3','pertimbangan_scm_3'] as $kind) {
+        checkAddendum(str_starts_with($viewer->documentPdf($contract,$next,$kind), '%PDF-'), 'PDF perubahan: '.$kind);
+    }
+    rejectedAddendum(fn()=>$outsider->documentPdf($contract,$next,'addendum'), 'lingkup');
+    rejectedAddendum(fn()=>$viewer->documentPdf($contract,$next,'kesempatan'), 'tidak tersedia');
+
+    $opportunity = $admin->mutate($contract,[
+        'action'=>'create','mode'=>'kesempatan','nomor'=>'ADD-3','tanggal'=>'2026-12-30',
+    ],null);
+    $opportunityMutation = static function (ContractAddendumService $service, string $action, array $input = []) use ($contract,$opportunity): int {
+        $version = $service->read($contract,$opportunity)['addendum']['versi'];
+        return $service->mutate($contract,$input+['id'=>$opportunity,'action'=>$action,'versi'=>$version],null);
+    };
+    $terms = [
+        'nomor'=>'ADD-3','tanggal'=>'2026-12-30','jenis'=>['jadwal'],'kesempatan'=>true,'kompetisi'=>true,
+        'alasan'=>'Progres fisik 85%', 'pasal'=>'Pasal jadwal', 'sebelum'=>'31 Desember 2026',
+        'sesudah'=>'20 Januari 2027', 'dasar_khusus'=>'Pasal 56 dan penetapan PPK PK-1',
+    ];
+    $opportunityMutation($admin,'save',['tanggal_selesai'=>'2027-02-20']+$terms);
+    $opportunityMutation($admin,'document-data',[
+        'aturan'=>'lkpp_2026','nomor_surat'=>'V-1','nomor_justek'=>'JT-1','nomor_kesempatan'=>'PK-1',
+        'tanggal_progres'=>'2026-12-29','progres'=>'85','sisa'=>'Penyelesaian bahu jalan',
+        'analisis'=>'Alat dan tenaga tersedia','rencana'=>'Target mingguan terlampir',
+        'denda'=>'1‰ per hari dari dasar dalam SSKK','jaminan_pelaksanaan'=>'Sesuai klausul SPK',
+    ]);
+    rejectedAddendum(fn()=>$opportunityMutation($signer,'finalize'),'50 hari');
+    $opportunityMutation($admin,'save',['tanggal_selesai'=>'2027-01-20','tanggal'=>'2027-01-01']+$terms);
+    rejectedAddendum(fn()=>$opportunityMutation($signer,'finalize'),'sebelum masa pelaksanaan');
+    $opportunityMutation($admin,'save',['tanggal_selesai'=>'2027-01-20']+$terms);
+    rejectedAddendum(fn()=>$opportunityMutation($signer,'finalize'),'penganggaran');
+    $opportunityMutation($admin,'document-data',['dana_lintas_tahun'=>'Bukti pendanaan 2027 terlampir']);
+    $opportunityMutation($admin,'document-data',['tanggal_akhir_jaminan'=>'2027-01-19']);
+    rejectedAddendum(fn()=>$opportunityMutation($signer,'finalize'),'Masa berlaku jaminan');
+    $opportunityMutation($admin,'document-data',[
+        'tanggal_akhir_jaminan'=>'2027-01-20','tanggal_justek'=>'2026-12-29',
+        'catatan_justek'=>'Hasil verifikasi sumber daya telah dicatat dalam berita acara.',
+    ]);
+    $state = $admin->read($contract,$opportunity);
+    checkAddendum($state['jadwal_kesempatan']['hari'] === 20 && $state['checklist']['anggaran'][1] &&
+        $state['checklist']['justek'][1], 'Jadwal dan berkas pemberian kesempatan lintas tahun');
+    checkAddendum($state['addendum']['perubahan']['data_dokumen']['catatan_justek'] ===
+        'Hasil verifikasi sumber daya telah dicatat dalam berita acara.', 'Isi hasil edit dokumen justifikasi tersimpan');
+    rejectedAddendum(fn()=>$opportunityMutation($signer,'finalize'),'Berkas wajib');
+    foreach (['surat','progres','justek','jadwal','denda_jaminan','kesempatan','addendum'] as $kind) {
+        checkAddendum(str_starts_with($viewer->documentPdf($contract,$opportunity,$kind), '%PDF-'), 'PDF pemberian kesempatan: '.$kind);
+    }
+    rejectedAddendum(fn()=>$viewer->documentPdf($contract,$opportunity,'justek',true), 'pengelola addendum');
+    checkAddendum(str_starts_with($admin->documentPdf($contract,$opportunity,'justek',true), '%PDF-'),
+        'Pengelola dapat mencetak naskah untuk tanda tangan');
+    foreach ($state['checklist'] as $category=>[$label,$required]) {
+        if (!$required) continue;
+        $db->insert('kontrak_addendum_file_neo', [
+            'addendum_id'=>$opportunity,'kategori'=>$category,'judul'=>$label,'nama_file'=>'test.pdf',
+            'mime'=>'application/pdf','ukuran'=>4,'isi'=>'%PDF','username_update'=>$user['username'],
+        ]);
+    }
+    $opportunityMutation($signer,'finalize');
+    $following = $admin->mutate($contract,[
+        'action'=>'create','mode'=>'kesempatan','nomor'=>'ADD-4','tanggal'=>'2027-01-19',
+    ],null);
+    $followingSchedule = $admin->read($contract,$following)['jadwal_kesempatan'];
+    checkAddendum($followingSchedule['tahap'] === 2 && $followingSchedule['batas_awal'] === '2027-01-20',
+        'Kesempatan kedua memakai batas pertama');
+
     $profile = ContractAddendumPolicy::profile([
         'cara_pengadaan'=>'SWAKELOLA','tipe_swakelola'=>'I','bentuk_kontrak'=>null,'jenis_kontrak'=>null,
         'jenis_pengadaan'=>'JASA_LAINNYA','nomor_kontrak'=>'SW','tanggal_kontrak'=>'2026-10-01',
@@ -194,8 +274,11 @@ try {
     ]);
     $sw = ContractAddendumPolicy::checklist($profile,['jenis'=>['jadwal']],1000,1000,1000);
     checkAddendum($sw['pengawas'][1] && !$sw['ba_negosiasi'][1] && !isset($sw['lapangan']), 'Kelengkapan Swakelola Tipe I');
+    $swDocs = ContractAddendumPolicy::documents($profile,['jenis'=>['jadwal']],false);
+    checkAddendum(isset($swDocs['usulan_swakelola'],$swDocs['reviu_swakelola'],$swDocs['justek'],$swDocs['jadwal']) &&
+        !isset($swDocs['kesempatan']), 'Keluaran perubahan Swakelola mengikuti jenis perubahan');
     checkAddendum(RequestGuard::requiresPost(['KontrakController','addendumMutate']), 'Mutasi addendum mewajibkan POST');
-    echo "PASS: finalisasi berulang, RAB, alokasi, realisasi, pagu, akses, dan arsip lama.\n";
+    echo "PASS: adendum, pemberian kesempatan, RAB, alokasi, realisasi, akses, arsip, dan PDF.\n";
 } finally {
     $db->query('DELETE FROM laporan_keuangan_transaksi_neo WHERE kontrak_id=?',[$contract]);
     $db->query('DELETE FROM daftar_realisasi_neo WHERE kontrak_id=?',[$contract]);

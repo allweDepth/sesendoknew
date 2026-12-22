@@ -343,6 +343,36 @@ class KontrakController extends Controller
     echo $file['isi'];
   }
 
+  public function addendumPdf(): void
+  {
+    if (!Auth::check()) {
+      http_response_code(401);
+      return;
+    }
+    $id = (int)($_GET['id'] ?? 0);
+    $kind = is_string($_GET['kind'] ?? null) ? $_GET['kind'] : '';
+    $forSignature = ($_GET['format'] ?? '') === 'cetak';
+    try {
+      $pdf = $this->addendumService()->documentPdf((int)($_GET['contract_id'] ?? 0), $id, $kind, $forSignature);
+    } catch (DomainException $e) {
+      http_response_code(422);
+      header('Content-Type: text/plain; charset=utf-8');
+      echo $e->getMessage();
+      return;
+    } catch (InvalidArgumentException | ContractAssignmentAccessDenied $e) {
+      http_response_code(404);
+      header('Content-Type: text/plain; charset=utf-8');
+      echo 'Dokumen tidak tersedia.';
+      return;
+    }
+    header('Content-Type: application/pdf');
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: private, no-store');
+    $filename = ($forSignature ? '' : 'pratinjau-').$kind.'-'.$id.'.pdf';
+    header('Content-Disposition: inline; filename="'.$filename.'"');
+    echo $pdf;
+  }
+
   private function addendumService(): ContractAddendumService
   {
     require_once __DIR__.'/../Services/ContractAddendumService.php';

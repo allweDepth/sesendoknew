@@ -838,7 +838,7 @@ class KontrakModule extends BaseCrudModule {
 			rabActions.prop("disabled",true).addClass("disabled");
 			delivery.find("#contractRabForm").prepend(`<div class="ui info message">${d.addendum_berlaku
 				? `Nilai dan RAB berlaku dari ${this.esc(d.addendum_berlaku.nomor)}. Gunakan tab Addendum untuk revisi berikutnya.`
-				: "Draf addendum aktif. Kelola perubahan RAB melalui tab Addendum."}</div>`);
+				: "Adendum sedang disusun. Kelola perubahan RAB melalui tab Addendum."}</div>`);
 		} else if (d.can_manage_documents !== false) {
 			rabActions.prop("disabled",false).removeClass("disabled");
 		}

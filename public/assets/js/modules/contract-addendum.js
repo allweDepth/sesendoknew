@@ -86,20 +86,23 @@ class ContractAddendumPanel {
 	}
 
 	render() {
-		const {daftar, addendum, profil, can_edit, can_finalize} = this.data;
+		const {daftar, addendum, profil, can_edit, can_finalize, contoh = []} = this.data;
 		const esc = this.escape;
 		this.root.innerHTML = `
 			<div class="ui header">Addendum <div class="sub header">${esc(profil.label)}${profil.swakelola ? " · Tipe "+esc(profil.tipe || "belum ditetapkan") : profil.konstruksi ? " · Konstruksi" : " · Non-konstruksi"}</div></div>
 			${this.data.berlaku ? `<p class="ui green label">Berlaku di Anggaran dan Realisasi: ${esc(this.data.berlaku.nomor)}</p>` : ""}
 			${this.data.sinkronisasi_tertunda ? '<div class="ui warning message">Addendum final terakhir belum diterapkan. Buka Alokasi Anggaran pada addendum tersebut.</div>' : ""}
 			<div data-addendum-message role="status" hidden style="margin-top:1rem"></div>
+			${contoh.length ? `<div class="ui info message"><div class="header">Contoh Dokumen SOP Paket Ini</div>
+				<div class="ui relaxed list">${contoh.map(file =>
+					`<div class="item"><a href="${esc(window.appUrl("/kontrak/document/download?id="+Number(file.id)))}">${esc(file.judul)}</a></div>`).join("")}</div></div>` : ""}
 			${daftar.length ? `<div class="ui form"><div class="field"><label for="addendumSelect">Riwayat addendum</label>
 				<select id="addendumSelect" data-addendum-select>${daftar.map(row => `<option value="${row.id}" ${Number(row.id) === Number(addendum.id) ? "selected" : ""}>
-					${row.urutan}. ${esc(row.nomor)} · ${esc(row.tanggal)} · ${esc(row.status)}</option>`).join("")}</select>
+					${row.urutan}. ${esc(row.nomor)} · ${esc(row.tanggal)} · ${row.status === "DRAF" ? "Dalam Penyusunan" : esc(row.status)}</option>`).join("")}</select>
 			</div></div>` : '<div class="ui message">Belum ada addendum untuk kontrak ini.</div>'}
 			${can_edit && !daftar.some(row => row.status === "DRAF") ? this.createForm() : ""}
 			${addendum ? this.subtabs() : this.guide()}
-			${this.editable() ? `<div class="ui divider"></div><button type="button" class="ui basic red button" data-addendum-action="delete">Hapus Draf</button>
+			${this.editable() ? `<div class="ui divider"></div><button type="button" class="ui basic red button" data-addendum-action="delete">Hapus Adendum</button>
 				${can_finalize ? '<button type="button" class="ui positive button" data-addendum-action="finalize">Finalkan Addendum</button>' : ''}` : ""}`;
 	}
 
@@ -107,9 +110,12 @@ class ContractAddendumPanel {
 		const enabled = ["SPK","SURAT_PERJANJIAN","PERJANJIAN_SWAKELOLA","SURAT_PESANAN"].includes(this.data.profil.form);
 		if (!enabled) return '<div class="ui message">Bentuk dokumen ini belum mendukung pembuatan addendum.</div>';
 		return `<form class="ui form segment" data-addendum-form="create">
+			${this.data.profil.swakelola ? "" : `<div class="field"><label>Keperluan</label>
+				<select name="mode"><option value="perubahan">Perubahan Kontrak / CCO</option>
+				<option value="kesempatan">Pemberian Kesempatan</option></select></div>`}
 			<div class="two fields"><div class="required field"><label>Nomor Addendum</label><input name="nomor" maxlength="150" required></div>
 			<div class="required field"><label>Tanggal Addendum</label><input type="date" name="tanggal" required></div></div>
-			<button class="ui primary button" type="submit">Buat Draf</button></form>`;
+			<button class="ui primary button" type="submit">Mulai Penyusunan</button></form>`;
 	}
 
 	subtabs() {
@@ -119,6 +125,7 @@ class ContractAddendumPanel {
 			negotiation:["RAB Negosiasi Addendum", () => this.rab("negotiation")],
 			allocation:["Alokasi Anggaran", () => this.allocation()],
 			documents:["Dokumen yang Diubah", () => this.documents()],
+			print:["Dokumen dan Cetak", () => this.printDocuments()],
 			files:["Berkas Pelengkap", () => this.files()],
 			guide:["SOP & Perbandingan", () => this.guide()],
 		};
@@ -185,12 +192,19 @@ class ContractAddendumPanel {
 	flags() {
 		const profile = this.data.profil;
 		const flags = [
-			["jaminan","Jaminan perlu disesuaikan"],["kahar","Keadaan kahar"],["kesempatan","Pemberian kesempatan dengan denda"],
+			["jaminan","Jaminan perlu disesuaikan"],["kahar","Keadaan kahar"],
 			["apbn","Kontrak APBN yang terdaftar di KPPN"],
+			["rapat","Ada rapat persiapan penandatanganan adendum"],
+			["spmk","SPMK ikut berubah"],
 		];
+		if (profile.konstruksi && !profile.swakelola) flags.push(
+			["persetujuan","Perubahan memerlukan persetujuan pejabat berwenang"],
+			["scm","Paket ditangani melalui Surat Peringatan dan Rapat Pembuktian (SCM)"],
+		);
 		if (profile.form === "SURAT_PERJANJIAN") flags.push(["syarat","SSKK atau SSUK ikut berubah"]);
 		if (profile.swakelola) flags.push(["pelaksanaan","Rencana kerja, SK tim, atau lampiran pelaksana berubah"]);
 		else flags.push(
+			["kesempatan","Pemberian kesempatan dengan denda"],
 			["kompetisi","Jenis kontrak, cara pembayaran, besaran denda, dan ketentuan uang muka yang memengaruhi kompetisi tetap berlaku"],
 			["darurat","Keadaan darurat dengan persetujuan PA untuk kenaikan di atas 10%"],
 			["escrow","Perubahan rekening penampungan terkait fasilitas kredit bank"],
@@ -217,9 +231,73 @@ class ContractAddendumPanel {
 			${this.area("sebelum","Isi sebelum perubahan",change.sebelum)}
 			${this.area("sesudah","Isi setelah perubahan",change.sesudah)}
 			${this.editable() ? '<button type="submit" class="ui primary button">Simpan Perubahan Dokumen</button>' : ""}
-			</fieldset></form>
-			<button type="button" class="ui basic button" data-addendum-action="print"><i class="print icon"></i>Cetak Naskah Addendum</button>
-			<button type="button" class="ui basic button" data-addendum-action="print-negotiation"><i class="print icon"></i>Cetak BA Negosiasi dan RAB</button></div>`;
+			</fieldset></form></div>`;
+	}
+
+	printDocuments() {
+		const {addendum, dokumen, kolom_dokumen, rujukan_dokumen, sumber_dokumen = {}, tingkat_scm,
+			kolom_justek = [], aturan_kesempatan, jadwal_kesempatan} = this.data;
+		const esc = this.escape;
+		const data = addendum.perubahan.data_dokumen || {};
+		const opportunity = Boolean(addendum.perubahan.kesempatan);
+		const fields = ["progres","sisa","usulan_jangka","analisis","rencana","denda","jaminan_pelaksanaan","tanggal_akhir_jaminan"];
+		if (jadwal_kesempatan.lintas_tahun) fields.push("dana_lintas_tahun");
+		const schedule = jadwal_kesempatan.hari > 0
+			? `<p>Kesempatan ke-${esc(jadwal_kesempatan.tahap)} · ${esc(jadwal_kesempatan.hari)} hari kalender · ${esc(jadwal_kesempatan.mulai)} s.d. ${esc(addendum.perubahan.tanggal_selesai)}</p>`
+			: "<p>Isi akhir jadwal revisi di Ringkasan untuk menghitung masa pemberian kesempatan.</p>";
+		return `<div class="ui segment">
+			<p>Susun dokumen menurut urutan di bawah. Unggah berkas yang telah diperiksa dan ditandatangani pada tab Berkas Pelengkap.</p>
+			<a class="ui basic button" href="${esc(window.appUrl("/kontrak/pdf?id="+this.contractId))}">Unduh ${esc(addendum.profil.label)} Induk</a>
+			<table class="ui basic unstackable table"><tbody>${Object.entries(dokumen).map(([kind,label]) => `<tr><td>${esc(label)}
+				${sumber_dokumen[kind] ? `<div><small><a target="_blank" rel="noopener"
+					href="${esc(sumber_dokumen[kind][1])}">${esc(sumber_dokumen[kind][0])}</a></small></div>` : ""}</td>
+				<td class="right aligned"><a class="ui small basic button" target="_blank" rel="noopener"
+				href="${esc(this.url("/kontrak/addendum/pdf",{id:addendum.id,kind}))}">Pratinjau PDF</a>
+				${this.editable() ? `<a class="ui small basic button" target="_blank" rel="noopener"
+				href="${esc(this.url("/kontrak/addendum/pdf",{id:addendum.id,kind,format:"cetak"}))}">Cetak untuk Tanda Tangan</a>` : ""}
+				</td></tr>`).join("")}</tbody></table>
+			<form class="ui form" data-addendum-form="document-data">
+				<fieldset class="ui basic fitted segment" ${this.editable() ? "" : "disabled"}>
+				<h4 class="ui header">Edit Data dan Isi Dokumen</h4>
+				${tingkat_scm ? `<div class="field"><label for="adendum-tingkat-scm">Tingkat SCM yang telah dijalani</label>
+					<select id="adendum-tingkat-scm" name="tingkat_scm">${["I","II","III"].map((level,i) =>
+						`<option value="${i+1}" ${tingkat_scm === i+1 ? "selected" : ""}>${level}</option>`).join("")}</select></div>
+					${[1,2,3].slice(0,tingkat_scm).map(i => `<details class="ui segment"><summary>Data Rapat Pembuktian Tingkat ${["I","II","III"][i-1]}</summary>
+						${["tempat_scm","pimpinan_scm","peserta_scm","tanggal_progres_scm","awal_uji","masa_uji",
+							"progres_rencana","progres_realisasi","penyebab_scm","item_terlambat_scm","peralatan_scm","dana_scm",
+							"material_scm","tenaga_scm","metode_scm","target_uji","percepatan_scm","hasil_uji","monitoring_scm",
+							"kendala_uji_scm","tindak_lanjut_scm"]
+							.map(key => this.documentField(key+"_"+i,kolom_dokumen,data)).join("")}</details>`).join("")}` : ""}
+				${dokumen.progres || dokumen.pemeriksaan || dokumen.reviu_swakelola ? this.documentField("pemeriksa",kolom_dokumen,data) : ""}
+				${Object.entries(dokumen).map(([kind,label]) => {
+					const suffix = rujukan_dokumen[kind];
+					return `<details class="ui segment"><summary>${esc(label)}</summary>
+						${suffix ? `<div class="two fields">${this.documentField("nomor_"+suffix, kolom_dokumen, data)}
+						${this.documentField("tanggal_"+suffix, kolom_dokumen, data)}</div>` : ""}
+						${kind === "justek" ? kolom_justek.map(key => this.documentField(key,kolom_dokumen,data)).join("") : ""}
+						${this.area("catatan_"+kind,"Isi tambahan atau uraian pendukung",data["catatan_"+kind])}
+						</details>`;
+				}).join("")}
+				${opportunity ? `<h4 class="ui dividing header">Data Pemberian Kesempatan</h4>${schedule}
+				<div class="field"><label>Ketentuan yang berlaku</label><select name="aturan">
+					<option value="">Pilih ketentuan</option>${Object.entries(aturan_kesempatan).map(([value,label]) =>
+						`<option value="${esc(value)}" ${data.aturan === value ? "selected" : ""}>${esc(label)}</option>`).join("")}
+				</select></div>
+				<p>Catat klausul dan rujukan yang berlaku di Ringkasan, termasuk dasar ketentuan transisi atau khusus jika digunakan.</p>
+				${fields.map(key => this.documentField(key, kolom_dokumen, data)).join("")}` : ""}
+				${this.editable() ? '<button class="ui primary button">Simpan Data Dokumen</button>' : ""}
+				</fieldset></form>
+		</div>`;
+	}
+
+	documentField(key, schema, data) {
+		const [label,type] = schema[key];
+		if (type === "textarea") return this.area(key,label,data[key]);
+		const attributes = type === "percent" || type === "percent_complete"
+			? `type="number" min="0" max="${type === "percent" ? 99.99 : 100}" step="0.01"`
+			: type === "date" ? 'type="date"' : 'maxlength="150"';
+		return `<div class="field"><label for="adendum-${key}">${this.escape(label)}</label>
+			<input id="adendum-${key}" name="${key}" ${attributes} value="${this.escape(data[key])}"></div>`;
 	}
 
 	rab(kind) {
@@ -354,19 +432,31 @@ class ContractAddendumPanel {
 			</table></div>
 			<h4 class="ui header">Alur Addendum</h4>
 			<ol class="ui list">
-				<li>Catat usulan atau perintah tertulis dan alasan perubahan.</li>
-				<li>Periksa kondisi pekerjaan, kewajaran volume, harga, dan bukti pendukung. Catat hasil kajian teknis.</li>
-				<li>Susun RAB usulan. Negosiasikan perubahan teknis dan harga jika relevan. Gunakan HPS atau data harga yang wajar untuk item baru. Periksa kebutuhan negosiasi harga satuan jika kuantitas item berubah lebih dari 10% dari kuantitas awal.</li>
-				<li>Arsipkan berita acara evaluasi dan berita acara negosiasi menurut jenis perubahan.</li>
+				<li>Catat surat usulan. Siapkan penugasan evaluasi kepada pengawas bila alur perubahan konstruksi mensyaratkannya.</li>
+				<li>Periksa kondisi pekerjaan, kuantitas, harga, dan bukti pendukung. Catat hasil pengukuran bersama, justifikasi teknis, dan laporan evaluasi pengawas.</li>
+				<li>PPK menelaah kewenangan berdasarkan perubahan target, desain, mata pembayaran, waktu, dan nilai. Lampirkan hasil pembahasan dan keputusan pejabat berwenang jika usulan memerlukan persetujuan.</li>
+				<li>Susun RAB tambah-kurang. PPK menerbitkan perintah perubahan tertulis (CCO) sesuai kewenangan. Bahas perubahan teknis dan harga jika relevan, lalu arsipkan berita acara dan RAB yang disepakati.</li>
 				<li>Susun dan tandatangani naskah yang merujuk dokumen induk. Unggah naskah dan lampiran sebelum finalisasi. Pertahankan jenis kontrak, cara pembayaran, besaran denda, dan ketentuan uang muka yang memengaruhi kompetisi.</li>
-				<li>Perbarui SPSE atau INAPROC apabila digunakan. Untuk kontrak APBN yang terdaftar, PPK menyampaikan perubahan ke KPPN paling lama lima hari kerja setelah penandatanganan.</li>
+				<li>Perbarui SPSE atau INAPROC apabila digunakan. Untuk kontrak APBN yang terdaftar, ikuti ketentuan pelaporan KPPN yang berlaku.</li>
 			</ol>
-			<div class="ui info message">Periksa ketentuan peralihan dan dokumen pemilihan untuk kontrak yang proses pengadaannya dimulai sebelum 22 September 2026. Kenaikan kumulatif dibandingkan dengan nilai kontrak awal. Jika kenaikan melampaui 10% pada kontrak penyedia, lampirkan dasar keadaan darurat, persetujuan PA, dan bukti koordinasi APIP. Pemberian kesempatan penyelesaian mengikuti mekanisme denda dan jaminan yang berlaku.</div>
-			<p><a href="https://jdih.lkpp.go.id/regulation/peraturan-presiden/peraturan-presiden-nomor-46-tahun-2025" target="_blank" rel="noopener">Perpres 46/2025</a> ·
-			<a href="https://jdih.lkpp.go.id/regulation/peraturan-lkpp/peraturan-lkpp-nomor-3-tahun-2026" target="_blank" rel="noopener">Peraturan LKPP 3/2026</a> ·
-			<a href="https://jdih.lkpp.go.id/regulation/peraturan-lkpp/peraturan-lkpp-nomor-3-tahun-2021" target="_blank" rel="noopener">Pedoman Swakelola</a> ·
-			<a href="https://binamarga.pu.go.id/index.php/nspk/detail/sopupmdjbm-103-rev01-tentang-perubahan-kontrak" target="_blank" rel="noopener">SOP Bina Marga (konstruksi APBN)</a> ·
-			<a href="https://jdih.kemenkeu.go.id/dok/pmk-62-tahun-2023/overview" target="_blank" rel="noopener">Ketentuan pembayaran APBN</a></p>`;
+			<h4 class="ui header">Alur Pemberian Kesempatan</h4>
+			<ol class="ui list">
+				<li>Periksa progres fisik, sisa pekerjaan, dan penyebab keterlambatan. Arsipkan permohonan atau kesanggupan penyedia dan riwayat SCM jika berlaku.</li>
+				<li>PPK menyusun justifikasi teknis berdasarkan kemampuan penyedia, kebutuhan waktu, dan ketersediaan anggaran bila lintas tahun. Bila penyedia dinilai tidak mampu, PPK menindaklanjuti sesuai klausul kontrak.</li>
+				<li>Catat keputusan pemberian kesempatan. Tuangkan jangka waktu, denda, serta perpanjangan jaminan yang dipersyaratkan ke adendum. Arsipkan berita acara progres dan jadwal penyelesaian yang disetujui.</li>
+				<li>Untuk konstruksi yang tunduk pada Lampiran II Peraturan LKPP 3/2026, buat adendum sebelum masa pelaksanaan berakhir. Kesempatan pertama paling lama 50 hari kalender. Kesempatan kedua dapat diberikan berdasarkan penilaian ulang dan kebutuhan waktu.</li>
+			</ol>
+			<div class="ui info message">Periksa Pasal 10 Peraturan LKPP 3/2026 untuk pemilihan yang sudah berjalan dan kontrak yang ditandatangani sebelum 22 September 2026. Untuk paket APBD, gunakan SOP Bina Marga sebagai referensi proses dan ikuti klausul kontrak serta aturan penganggaran daerah. Untuk paket APBN yang melampaui tahun anggaran, periksa ketentuan khusus sesuai tahun dan jenis pekerjaan.</div>
+			<ul class="ui list">
+				<li>Dasar perubahan dan pemberian kesempatan. <a href="https://jdih.lkpp.go.id/regulation/konsolidasi/konsolidasi-nomor-46-tahun-2025" target="_blank" rel="noopener">Pasal 54 dan 56 Perpres 16/2018 sebagaimana diubah terakhir dengan Perpres 46/2025</a></li>
+				<li>Pedoman pengadaan melalui penyedia dan ketentuan peralihan. <a href="https://jdih.lkpp.go.id/regulation/peraturan-lkpp/peraturan-lkpp-nomor-3-tahun-2026" target="_blank" rel="noopener">Peraturan LKPP 3/2026</a></li>
+				<li>Rujukan prosedur perubahan kontrak konstruksi APBN. <a href="https://binamarga.pu.go.id/index.php/nspk/detail/sopupmdjbm-103-rev01-tentang-perubahan-kontrak" target="_blank" rel="noopener">SOP/UPM/DJBM-103 Rev.01</a></li>
+				<li>Rujukan penanganan kontrak kritis dan SCM. <a href="https://binamarga.pu.go.id/index.php/nspk/detail/sopupmdjbm-110-rev02-tentang-standar-operasional-prosedur-kontrak-kritis-" target="_blank" rel="noopener">SOP/UPM/DJBM-110 Rev.02</a></li>
+				<li>Lampiran FRM-01 sampai FRM-16 untuk surat peringatan awal, rapat, evaluasi uji coba, dan tindak lanjut. <a href="https://binamarga.pu.go.id/index.php/peraturan/dokumen/sopupmdjbm-110-rev02-tentang-standar-operasional-prosedur-kontrak-kritis-" target="_blank" rel="noopener">Unduh SOP/UPM/DJBM-110 Rev.02</a></li>
+				<li>Rujukan rencana kerja, pelaksanaan, dan reviu Tim Pengawas. <a href="https://jdih.lkpp.go.id/regulation/peraturanlkpp/peraturan-lkpp-nomor-3-tahun-2021" target="_blank" rel="noopener">Peraturan LKPP 3/2021 tentang Pedoman Swakelola</a></li>
+				<li>Penganggaran hasil pekerjaan akibat pemberian kesempatan oleh Pemkab Pasangkayu. <a href="https://www.jdih.pasangkayukab.go.id/common/dokumen/perdanomor4tahun2023tentangpengelolaankeuangandaerah.pdf#page=16" target="_blank" rel="noopener">Pasal 14 Perda Kabupaten Pasangkayu 4/2023</a></li>
+				<li>Mekanisme penyelesaian akhir tahun anggaran pemerintah pusat. <a href="https://jdih.kemenkeu.go.id/dok/pmk-87-tahun-2026" target="_blank" rel="noopener">PMK 87/2026</a></li>
+			</ul>`;
 	}
 
 	submit(event) {
@@ -388,6 +478,10 @@ class ContractAddendumPanel {
 		const values = Object.fromEntries(fields);
 		if (action === "allocation" || action === "apply-legacy") {
 			this.save(action,{alokasi:values});
+			return;
+		}
+		if (action === "document-data") {
+			this.save(action,values);
 			return;
 		}
 		if (action === "save") {
@@ -446,57 +540,11 @@ class ContractAddendumPanel {
 				if (await DialogEngine.ask("Hapus berkas pelengkap ini?")) this.save(action,{file_id:fileId});
 				break;
 			case "delete":
-				if (await DialogEngine.ask("Hapus draf dan berkas pelengkapnya?")) this.save(action);
+				if (await DialogEngine.ask("Hapus adendum dan berkas pelengkapnya?")) this.save(action);
 				break;
 			case "finalize":
 				if (await DialogEngine.ask("Finalkan addendum ini dan terapkan nilai serta RAB ke Anggaran dan Realisasi?")) this.save(action);
 				break;
-			case "print": this.print(false); break;
-			case "print-negotiation": this.print(true); break;
 		}
-	}
-
-	print(negotiation) {
-		const row = this.data.addendum;
-		const data = row.perubahan;
-		if (negotiation && !row.rab_negosiasi) {
-			this.message("Simpan hasil negosiasi untuk mencetak berita acara.");
-			return;
-		}
-		if (!negotiation && !data.sesudah) {
-			this.message("Simpan isi perubahan dokumen untuk mencetak naskah.");
-			return;
-		}
-		const esc = this.escape;
-		const title = negotiation ? "Berita Acara Hasil Negosiasi Addendum" : "Naskah Addendum " + row.profil.label;
-		const signedBy = row.profil.swakelola && row.profil.tipe === "I" ? "Tim Pelaksana" : "Pihak Kedua";
-		const descriptions = [
-			["Nomor dan tanggal addendum",row.nomor+" · "+row.tanggal],
-			["Rujukan dokumen induk",row.profil.nomor+" · "+row.profil.tanggal],
-			["Paket",row.profil.paket],
-			["Dasar dan hasil pemeriksaan",data.alasan],
-			["Verifikator teknis",data.verifikator],
-			["Klausul atau lampiran yang diubah",data.pasal],
-			["Isi semula",data.sebelum],
-			["Isi hasil perubahan",data.sesudah],
-			["Tanggal selesai revisi",data.tanggal_selesai],
-			["Nilai sebelum dan sesudah",this.currency.format(row.nilai_sebelum)+" → "+this.currency.format(this.data.nilai_setelah)],
-		];
-		const popup = window.open("", "_blank");
-		if (!popup) {
-			this.message("Izinkan jendela cetak untuk membuka naskah addendum.");
-			return;
-		}
-		popup.opener = null;
-		popup.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>${esc(title)}</title>
-			<style>body{font:11pt system-ui;margin:14mm;color:#111}h1{text-align:center;font-size:16pt}table{border-collapse:collapse;width:100%;margin:1em 0}th,td{text-align:left;vertical-align:top;padding:6px;border:1px solid #777;white-space:pre-wrap}header{text-align:center}footer{display:flex;justify-content:space-around;text-align:center;margin-top:3em;break-inside:avoid}thead{display:table-header-group}@media print{button{display:none}}</style>
-			</head><body><header>${row.status === "DRAF" ? "<strong>DRAF</strong>" : ""}<h1>${esc(title)}</h1></header>
-			<table>${descriptions.filter(([,value]) => value).map(([label,value]) => `<tr><th>${label}</th><td>${esc(value)}</td></tr>`).join("")}</table>
-			${negotiation ? this.rabTable(row.rab_negosiasi) : "<p>Ketentuan lain dalam dokumen induk tetap berlaku sepanjang tidak diubah dalam addendum ini.</p>"}
-			<footer><div>Pejabat Penandatangan Kontrak<br><br><br><br>${esc(row.profil.ppk || "________________")}</div>
-			<div>${signedBy}<br><br><br><br>${esc(row.profil.pihak_kedua || "________________")}</div></footer></body></html>`);
-		popup.document.close();
-		popup.focus();
-		popup.print();
 	}
 }
