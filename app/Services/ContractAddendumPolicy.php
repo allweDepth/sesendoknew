@@ -318,10 +318,28 @@ final class ContractAddendumPolicy
                 $files['anggaran'] = ['Bukti ketersediaan anggaran dan dokumen penganggaran lintas tahun',true];
             }
         }
+        if (!empty($changes['_pk03'])) {
+            require_once __DIR__.'/ContractFirstOpportunityForms.php';
+            unset($files['dasar'], $files['evaluasi'], $files['jadwal'], $files['justek'], $files['kesempatan'],
+                $files['surat_penyedia'], $files['kesanggupan'], $files['anggaran'], $files['jaminan'], $files['persetujuan']);
+            $forms = ContractFirstOpportunityForms::catalog();
+            foreach ($forms as $kind=>$form) {
+                if (ContractFirstOpportunityForms::isAddendum($kind)) continue;
+                $required = match ($kind) {
+                    'ks01','ks02','ks03','ks04','ks05','ks06','ks08','ks09','ks10'=>true,
+                    'ks07'=>!empty($changes['persetujuan']),
+                    default=>false,
+                };
+                $files[$kind] = [$form['code'].' · '.$form['title'], $required];
+            }
+            $guarantee = $changes['data_dokumen']['ks']['ks11']['values']['jaminan'] ?? '';
+            $files['jaminan'] = ['Lampiran IV · Bukti jaminan pelaksanaan dan verifikasi', $guarantee === 'wajib'];
+            $files['addendum_ttd'] = ['KS-11A/KS-11B · Adendum ditandatangani beserta lampirannya', true];
+        }
         if (!empty($changes['apbn'])) {
             $files['kppn'] = ['Bukti penyampaian perubahan ke KPPN setelah penandatanganan',false];
         }
-        if (!empty($changes['persetujuan'])) {
+        if (!empty($changes['persetujuan']) && empty($changes['_pk03'])) {
             $files['persetujuan'] = ['Pengajuan, hasil pembahasan tim, dan keputusan pejabat berwenang',true];
         }
         if (!empty($changes['rapat'])) {

@@ -236,26 +236,28 @@ class ContractAddendumPanel {
 
 	printDocuments() {
 		const {addendum, dokumen, kolom_dokumen, rujukan_dokumen, sumber_dokumen = {}, tingkat_scm,
-			kolom_justek = [], aturan_kesempatan, jadwal_kesempatan} = this.data;
+			kolom_justek = [], aturan_kesempatan, jadwal_kesempatan, formulir_ks = {}} = this.data;
 		const esc = this.escape;
 		const data = addendum.perubahan.data_dokumen || {};
 		const opportunity = Boolean(addendum.perubahan.kesempatan);
-		const fields = ["progres","sisa","usulan_jangka","analisis","rencana","denda","jaminan_pelaksanaan","tanggal_akhir_jaminan"];
-		if (jadwal_kesempatan.lintas_tahun) fields.push("dana_lintas_tahun");
+		const sop = Object.keys(formulir_ks).length > 0;
+		const fields = sop ? ["progres"] : ["progres","sisa","usulan_jangka","analisis","rencana","denda","jaminan_pelaksanaan","tanggal_akhir_jaminan"];
+		if (!sop && jadwal_kesempatan.lintas_tahun) fields.push("dana_lintas_tahun");
 		const schedule = jadwal_kesempatan.hari > 0
 			? `<p>Kesempatan ke-${esc(jadwal_kesempatan.tahap)} · ${esc(jadwal_kesempatan.hari)} hari kalender · ${esc(jadwal_kesempatan.mulai)} s.d. ${esc(addendum.perubahan.tanggal_selesai)}</p>`
 			: "<p>Isi akhir jadwal revisi di Ringkasan untuk menghitung masa pemberian kesempatan.</p>";
 		return `<div class="ui segment">
 			<p>Susun dokumen menurut urutan di bawah. Unggah berkas yang telah diperiksa dan ditandatangani pada tab Berkas Pelengkap.</p>
 			<a class="ui basic button" href="${esc(window.appUrl("/kontrak/pdf?id="+this.contractId))}">Unduh ${esc(addendum.profil.label)} Induk</a>
-			<table class="ui basic unstackable table"><tbody>${Object.entries(dokumen).map(([kind,label]) => `<tr><td>${esc(label)}
+			${this.data.sop_pk03_tersedia ? this.ksSettings(sop) : ""}
+			${Object.keys(dokumen).length ? `<table class="ui basic unstackable table"><tbody>${Object.entries(dokumen).map(([kind,label]) => `<tr><td>${esc(label)}
 				${sumber_dokumen[kind] ? `<div><small><a target="_blank" rel="noopener"
 					href="${esc(sumber_dokumen[kind][1])}">${esc(sumber_dokumen[kind][0])}</a></small></div>` : ""}</td>
 				<td class="right aligned"><a class="ui small basic button" target="_blank" rel="noopener"
 				href="${esc(this.url("/kontrak/addendum/pdf",{id:addendum.id,kind}))}">Pratinjau PDF</a>
 				${this.editable() ? `<a class="ui small basic button" target="_blank" rel="noopener"
 				href="${esc(this.url("/kontrak/addendum/pdf",{id:addendum.id,kind,format:"cetak"}))}">Cetak untuk Tanda Tangan</a>` : ""}
-				</td></tr>`).join("")}</tbody></table>
+				</td></tr>`).join("")}</tbody></table>` : ""}
 			<form class="ui form" data-addendum-form="document-data">
 				<fieldset class="ui basic fitted segment" ${this.editable() ? "" : "disabled"}>
 				<h4 class="ui header">Edit Data dan Isi Dokumen</h4>
@@ -287,17 +289,118 @@ class ContractAddendumPanel {
 				${fields.map(key => this.documentField(key, kolom_dokumen, data)).join("")}` : ""}
 				${this.editable() ? '<button class="ui primary button">Simpan Data Dokumen</button>' : ""}
 				</fieldset></form>
+			${sop ? this.ksWorkflow() + this.ksForms(formulir_ks) : ""}
 		</div>`;
 	}
 
-	documentField(key, schema, data) {
+	ksSettings(active) {
+		if (!this.editable()) return active ? '<p><strong>SOP/DPUPR-PAS/PK-03</strong> · Pemberian Kesempatan Pertama</p>' : "";
+		return `<form class="ui form segment" data-addendum-form="ks-settings">
+			<div class="field"><label for="ks-setting">Format dokumen pemberian kesempatan pertama</label>
+				<select id="ks-setting" name="sop_pk03">
+					<option value="0" ${active ? "" : "selected"}>Dokumen umum</option>
+					<option value="1" ${active ? "selected" : ""}>SOP/DPUPR-PAS/PK-03 · DPUPR Kabupaten Pasangkayu</option>
+				</select></div>
+			<button class="ui basic button" type="submit">Simpan Format</button>
+		</form>`;
+	}
+
+	ksWorkflow() {
+		const rows = this.data.alur_ks || [];
+		if (!rows.length) return "";
+		const esc = this.escape;
+		return `<details class="ui segment">
+			<summary><strong>SOP/DPUPR-PAS/PK-03 · Tahapan, Kelengkapan, dan Keluaran</strong></summary>
+			<p>Target waktu internal mengikuti matriks SOP. Tenggat kontrak dan ketentuan peraturan tetap berlaku.</p>
+			<p>Untuk paket yang menjalani SCM, pilih penanganan SCM di Ringkasan agar surat peringatan, berita acara, dan lampiran SCM tampil di Dokumen dan Cetak.</p>
+			<div class="table-wrapper"><table class="ui compact celled table">
+				<thead><tr>${["Kode","Pelaksana","Aktivitas","Kelengkapan","Keluaran","Waktu","Lanjutan"].map(heading =>
+					`<th scope="col">${heading}</th>`).join("")}</tr></thead>
+				<tbody>${rows.map(([code,...cells]) => `<tr><th scope="row">${esc(code)}</th>
+					${cells.map(cell => `<td>${esc(cell)}</td>`).join("")}</tr>`).join("")}</tbody>
+			</table></div>
+		</details>`;
+	}
+
+	ksForms(forms) {
+		const phases = ["Pemeriksaan awal","Penilaian kelayakan","Pembahasan dan adendum",
+			"Keputusan tidak memberi kesempatan","Pemantauan dan penutupan"];
+		return phases.map(phase => `<h4 class="ui dividing header">${phase}</h4>
+			${Object.entries(forms).filter(([,form]) => form.phase === phase)
+				.map(([kind,form]) => this.ksForm(kind,form)).join("")}`).join("");
+	}
+
+	ksForm(kind, form) {
+		const esc = this.escape;
+		const row = this.data.addendum;
+		const saved = row.perubahan.data_dokumen?.ks?.[form.storage] || {};
+		const choices = kind === "ks11a" || kind === "ks11b";
+		const selected = this.data.varian_ks === kind;
+		const edit = (this.editable() || (form.follow_up && this.data.ks_edit_akhir)) && (!choices || selected);
+		const output = format => esc(this.url("/kontrak/addendum/pdf",{id:row.id,kind,format}));
+		return `<details class="ui segment" ${this.ksOpen === kind ? "open" : ""}>
+			<summary><strong>${esc(form.code)} · ${esc(form.title)}</strong></summary>
+			<p><small>SOP/DPUPR-PAS/PK-03 · Halaman ${esc(form.pages)}</small></p>
+			<div class="ui small buttons">
+				<a class="ui basic button" href="${output("pdf")}" target="_blank" rel="noopener">Pratinjau PDF</a>
+				<a class="ui basic button" href="${output("word")}">Unduh Word</a>
+				${edit ? `<a class="ui basic button" href="${output("cetak")}" target="_blank" rel="noopener">Cetak untuk Tanda Tangan</a>` : ""}
+			</div>
+			${choices && !selected ? "<p>Pilih dasar denda yang sesuai dengan SSKK pada KS-08 untuk mengisi naskah adendum ini.</p>" : `
+				<form class="ui form" data-addendum-form="ks-data" data-ks-kind="${esc(kind)}">
+					<fieldset class="ui basic fitted segment" ${edit ? "" : "disabled"}>
+						${Object.entries(form.fields).map(([key,[label,type,options]]) => {
+							if (type !== "select") return this.documentField(key,form.fields,saved.values || {},kind);
+							return `<div class="field"><label for="ks-${kind}-${key}">${esc(label)}</label>
+								<select name="${key}" id="ks-${kind}-${key}"><option value="">Pilih</option>
+								${Object.entries(options).map(([value,text]) => `<option value="${esc(value)}"
+									${saved.values?.[key] === value ? "selected" : ""}>${esc(text)}</option>`).join("")}
+								</select></div>`;
+						}).join("")}
+						${Object.entries(form.tables).map(([key,spec]) => this.ksTable(key,spec,saved.tables?.[key],edit)).join("")}
+						${edit ? '<button type="submit" class="ui primary button">Simpan Formulir</button>' : ""}
+					</fieldset>
+				</form>`}
+		</details>`;
+	}
+
+	ksTable(key, [headers,fixed,type], saved, edit) {
+		const esc = this.escape;
+		const prefix = type === "checklist" ? 2 : type === "matrix" ? 1 : 0;
+		const labels = headers.slice(prefix);
+		const rows = fixed.length ? fixed : Array(Math.max(1,saved?.length || 0)).fill("");
+		return `<div class="table-wrapper ui basic segment" data-ks-table="${esc(key)}">
+			${type === "partial" ? "<p>Rincian bagian kontrak untuk denda parsial (KS-11A)</p>" : ""}
+			<table class="ui compact celled table">
+				<thead><tr>${headers.map(label => `<th scope="col">${esc(label)}</th>`).join("")}
+					${edit && !fixed.length ? '<th scope="col">Tindakan</th>' : ""}</tr></thead>
+				<tbody>${rows.map((label,i) => this.ksRow(labels,saved?.[i],label,prefix,i,edit)).join("")}</tbody>
+			</table>
+			${edit && !fixed.length ? `<template>${this.ksRow(labels,[],"",0,0,true)}</template>
+				<button class="ui basic button" type="button" data-addendum-action="ks-row-add">Tambah Baris</button>` : ""}
+		</div>`;
+	}
+
+	ksRow(labels, cells = [], label, prefix, index, edit) {
+		const esc = this.escape;
+		return `<tr>${prefix === 2 ? `<td>${index+1}</td>` : ""}
+			${prefix ? `<th scope="row">${esc(label)}</th>` : ""}
+			${labels.map((column,i) => `<td>${column === "Status" ? `<select data-ks-cell aria-label="${esc(column)}">
+				<option value=""></option>${["S","TS","NA"].map(status => `<option ${cells[i] === status ? "selected" : ""}>${status}</option>`).join("")}
+			</select>` : `<textarea data-ks-cell rows="2" maxlength="500" aria-label="${esc(column)}">${esc(cells[i])}</textarea>`}</td>`).join("")}
+			${edit && !prefix ? '<td><button type="button" class="ui small basic button" data-addendum-action="ks-row-delete">Hapus</button></td>' : ""}
+		</tr>`;
+	}
+
+	documentField(key, schema, data, scope = "") {
 		const [label,type] = schema[key];
 		if (type === "textarea") return this.area(key,label,data[key]);
 		const attributes = type === "percent" || type === "percent_complete"
 			? `type="number" min="0" max="${type === "percent" ? 99.99 : 100}" step="0.01"`
 			: type === "date" ? 'type="date"' : 'maxlength="150"';
-		return `<div class="field"><label for="adendum-${key}">${this.escape(label)}</label>
-			<input id="adendum-${key}" name="${key}" ${attributes} value="${this.escape(data[key])}"></div>`;
+		const id = scope ? `ks-${scope}-${key}` : `adendum-${key}`;
+		return `<div class="field"><label for="${id}">${this.escape(label)}</label>
+			<input id="${id}" name="${key}" ${attributes} value="${this.escape(data[key])}"></div>`;
 	}
 
 	rab(kind) {
@@ -378,18 +481,20 @@ class ContractAddendumPanel {
 		const esc = this.escape;
 		const edit = this.editable();
 		const receiptOnly = !edit && this.data.can_edit && addendum.status === "FINAL" && Boolean(checklist.kppn);
+		const followUp = key => this.data.ks_edit_akhir && this.data.formulir_ks?.[key]?.follow_up;
+		const available = Object.fromEntries(Object.entries(checklist).filter(([key]) => edit || (receiptOnly && key === "kppn") || followUp(key)));
 		return `<div class="table-wrapper"><table class="ui compact celled table">
 			<thead><tr><th>Kelengkapan</th><th>Status</th><th>File</th></tr></thead><tbody>
 			${Object.entries(checklist).map(([key,[label,required]]) => {
 				const matches = files.filter(file => file.kategori === key);
 				return `<tr><td>${esc(label)}</td><td>${matches.length ? '<span class="ui green label">Tersedia</span>' : required ?
 					'<span class="ui orange label">Wajib untuk finalisasi</span>' : '<span class="ui label">Jika terkait</span>'}</td><td>
-					${matches.map(file => this.fileItem(file,addendum.id,edit)).join("") || "—"}</td></tr>`;
+					${matches.map(file => this.fileItem(file,addendum.id,edit || followUp(key))).join("") || "—"}</td></tr>`;
 			}).join("")}
 			${files.filter(file => !checklist[file.kategori]).map(file => `<tr><td colspan="2">Berkas dari konfigurasi sebelumnya</td>
 				<td>${this.fileItem(file,addendum.id,edit)}</td></tr>`).join("")}
 			</tbody></table></div>
-			${edit || receiptOnly ? this.fileForm(receiptOnly) : ""}`;
+			${Object.keys(available).length ? this.fileForm(available,receiptOnly) : ""}`;
 	}
 
 	fileItem(file, id, edit) {
@@ -399,8 +504,7 @@ class ContractAddendumPanel {
 			<button type="button" class="ui basic red button" data-addendum-action="file-delete" data-file-id="${file.id}">Hapus</button></div>` : ""}</div>`;
 	}
 
-	fileForm(receiptOnly = false) {
-		const choices = receiptOnly ? {kppn:this.data.checklist.kppn} : this.data.checklist;
+	fileForm(choices, receiptOnly = false) {
 		return `<form class="ui form segment" data-addendum-form="file-save">
 			<h4 class="ui header" data-addendum-file-title>${receiptOnly ? "Arsipkan Bukti Pelaporan KPPN" : "Tambah Berkas Pelengkap"}</h4>
 			<input type="hidden" name="file_id" value="">
@@ -424,6 +528,7 @@ class ContractAddendumPanel {
 				"Lumsum atau harga satuan. Untuk lumsum, evaluasi perubahan lingkup/KAK yang disepakati dan ketentuan kontrak."],
 		];
 		return `
+			${this.ksWorkflow()}
 			<h4 class="ui header">Perbandingan Konstruksi dan Non-Konstruksi</h4>
 			<div class="table-wrapper"><table class="ui compact celled table">
 				<thead><tr><th>Aspek</th><th>Pekerjaan Konstruksi</th><th>Barang, Jasa Lainnya, dan Konsultansi</th></tr></thead>
@@ -480,8 +585,18 @@ class ContractAddendumPanel {
 			this.save(action,{alokasi:values});
 			return;
 		}
-		if (action === "document-data") {
+		if (action === "document-data" || action === "ks-settings") {
 			this.save(action,values);
+			return;
+		}
+		if (action === "ks-data") {
+			const kind = form.dataset.ksKind;
+			const tables = Object.fromEntries([...form.querySelectorAll("[data-ks-table]")].map(table => [
+				table.dataset.ksTable,
+				[...table.querySelectorAll("tbody tr")].map(row => [...row.querySelectorAll("[data-ks-cell]")].map(input => input.value)),
+			]));
+			this.ksOpen = kind;
+			this.save(action,{kind,values,tables});
 			return;
 		}
 		if (action === "save") {
@@ -522,6 +637,16 @@ class ContractAddendumPanel {
 				button.form.querySelector("tbody tr:last-child input").focus();
 				break;
 			case "row-delete": button.closest("tr").remove(); break;
+			case "ks-row-add": {
+				const table = button.closest("[data-ks-table]");
+				const body = table.querySelector("tbody");
+				if (body.rows.length < 100) {
+					body.append(table.querySelector("template").content.cloneNode(true));
+					body.lastElementChild.querySelector("[data-ks-cell]").focus();
+				}
+				break;
+			}
+			case "ks-row-delete": button.closest("tr").remove(); break;
 			case "file-edit": {
 				const file = this.data.files.find(file => Number(file.id) === fileId);
 				const form = this.root.querySelector('[data-addendum-form="file-save"]');

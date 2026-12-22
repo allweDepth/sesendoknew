@@ -1,0 +1,69 @@
+{
+    "1": [
+        "Maksud dan lingkup",
+        [
+            "Pemberian kesempatan pertama diperuntukkan hanya bagi penyelesaian sisa kewajiban pekerjaan kontrak. Adendum ini tidak merupakan perpanjangan tanpa denda, tidak menghapus keterlambatan atau mengubah nilai, ruang lingkup, mutu dan ketentuan kontrak selain yang secara tegas disebutkan. Rincian sisa volume tercantum pada Lampiran I."
+        ]
+    ],
+    "2": [
+        "Jangka waktu kesempatan",
+        [
+            "Batas masa pelaksanaan kontrak yang menjadi dasar keterlambatan adalah tanggal {batas_awal}. PIHAK PERTAMA memberi kesempatan pertama selama {hari} hari kalender (paling lama 50 hari kalender) terhitung sejak tanggal {mulai}, yaitu hari kalender berikutnya setelah batas masa pelaksanaan yang sah, sampai dengan tanggal {akhir}. Hari libur dihitung sebagai hari kalender. Jadwal percepatan pada Lampiran II merupakan bagian tidak terpisahkan."
+        ]
+    ],
+    "3": [
+        "Dasar dan tarif denda keterlambatan",
+        [
+            "Kontrak ini memberlakukan serah terima sebagian/parsial atas bagian pekerjaan yang telah ditetapkan dalam dokumen pemilihan dan SSKK (rujuk klausul {klausul_sskk}). Pembagian bagian, harga bagian sebelum PPN, batas penyelesaian yang mengikat, kriteria fungsi dan bukti serah terima tercantum dalam Lampiran III. Hanya bagian kontrak yang terlambat karena kesalahan PIHAK KEDUA dikenakan denda atas dasar harga bagian tersebut.",
+            "Besaran denda setiap bagian adalah 1‰ (0,001) × nilai bagian kontrak sebelum PPN × jumlah hari kalender keterlambatan bagian tersebut. Denda total = jumlah denda dari setiap bagian yang terlambat. Bagian yang selesai dan diterima sesuai tenggat tidak dikenai denda keterlambatan untuk bagian tersebut. Dasar denda bukan otomatis nilai sisa volume atau persentase progres.",
+            "Denda dihitung mulai hari kalender setelah batas penyelesaian kontraktual yang sah sampai tanggal pekerjaan/bagian pekerjaan yang memenuhi syarat dinyatakan selesai sesuai bukti pemeriksaan dan ketentuan kontrak. Jika dilakukan pemutusan, perhitungan dan saat akhir denda mengikuti ketentuan pemutusan kontrak yang berlaku. Hari yang secara sah bukan tanggung jawab penyedia tidak dibebankan tanpa dasar. Tidak ada denda ganda untuk objek dan periode yang sama."
+        ]
+    ],
+    "4": [
+        "Pengendalian progres dan pelaporan",
+        [
+            "PIHAK KEDUA melaksanakan rencana percepatan dengan personel, alat, material, metode, jadwal dan pengendalian mutu/SMKK yang cukup; melaporkan progres harian dan mingguan. PIHAK PERTAMA melalui Pengawas dan PPTK melakukan inspeksi, ukur bersama, evaluasi mingguan dan instruksi tertulis. Jadwal target tidak mengurangi syarat penerimaan kontrak."
+        ]
+    ],
+    "5": [
+        "Jaminan pelaksanaan",
+        [
+            "PIHAK KEDUA wajib memperpanjang masa berlaku jaminan pelaksanaan (apabila dipersyaratkan dalam kontrak) sekurang-kurangnya mencakup jangka kesempatan dan ketentuan serah terima pertama, sesuai SSUK/SSKK dan peraturan. Jaminan Nomor {jaminan_nomor}, penerbit {jaminan_penerbit}, nilai Rp {jaminan_nilai}, berlaku sampai {jaminan_akhir}. Bukti perpanjangan/konfirmasi keabsahan merupakan Lampiran IV."
+        ]
+    ],
+    "6": [
+        "Pembayaran dan penyetoran denda",
+        [
+            "Pembayaran hanya atas prestasi yang diterima menurut kontrak dan ketentuan APBD, setelah dikurangi pembayaran sebelumnya, uang muka, pajak, retensi dan denda yang terutang. PIHAK PERTAMA menetapkan perhitungan denda dalam berita acara. Denda dipotong dari pembayaran sesuai ketentuan; jika sisa pembayaran tidak mencukupi, PIHAK KEDUA menyetor kekurangannya ke kas daerah melalui mekanisme yang sah dan menyerahkan bukti. Denda dicatat oleh pejabat keuangan sesuai Perbup 21/2023."
+        ]
+    ],
+    "7": [
+        "Tahun anggaran",
+        [
+            "Apabila jangka kesempatan melampaui tahun anggaran, pelaksanaan dan pembayaran hanya dapat dilakukan apabila dasar dan ketersediaan anggaran telah dipastikan sesuai peraturan pengelolaan keuangan daerah serta mekanisme Perbup Pasangkayu Nomor 21 Tahun 2023. Dokumen telaah anggaran dan tindak lanjut PA/KPA/PPKD sesuai kewenangan merupakan Lampiran V. Ketentuan ini tidak menjamin pembayaran atas pekerjaan yang belum sah diterima."
+        ]
+    ],
+    "8": [
+        "Pemeriksaan dan serah terima",
+        [
+            "Setelah hasil memenuhi persyaratan, PIHAK KEDUA mengajukan serah terima kepada PIHAK PERTAMA. Pemeriksaan, BAST, masa pemeliharaan dan jaminan/retensi mengikuti kontrak serta SOP serah terima. Pemberian kesempatan tidak mengurangi periode pemeliharaan yang disyaratkan."
+        ]
+    ],
+    "9": [
+        "Tidak terselesaikannya pekerjaan",
+        [
+            "Apabila PIHAK KEDUA tidak sanggup atau tidak dapat menyelesaikan pekerjaan pada akhir kesempatan pertama, PIHAK PERTAMA melakukan evaluasi. Kesempatan kedua hanya dapat diberikan atas keputusan baru yang sah, justifikasi kemampuan, kebutuhan waktu dan anggaran, melalui adendum sesuai ketentuan; apabila tidak layak, dilanjutkan pemutusan kontrak dan tindakan/sanksi sesuai peraturan serta kontrak. Tidak ada perpanjangan otomatis."
+        ]
+    ],
+    "10": [
+        "Ketentuan penutup",
+        [
+            "Adendum ini ditandatangani sebelum masa pelaksanaan yang berlaku berakhir, berdasarkan hasil penilaian yang dapat dipertanggungjawabkan. Adendum berlaku sejak tanggal ditandatangani; pemberian kesempatan berlaku menurut Pasal 2. Ketentuan lainnya dalam kontrak induk yang tidak diubah tetap berlaku. Adendum dibuat dalam rangkap sesuai kebutuhan, masing-masing mempunyai kekuatan hukum yang sama. Bea meterai mengikuti ketentuan yang berlaku."
+        ]
+    ],
+    "whole": [
+        "Kontrak ini tidak memberlakukan serah terima sebagian/parsial sebagai dasar denda; berdasarkan klausul SSKK {klausul_sskk}, denda keterlambatan dihitung atas nilai keseluruhan kontrak yang sah sebelum PPN, bukan semata-mata nilai sisa pekerjaan yang belum diselesaikan. ",
+        "Besaran denda = 1‰ (0,001) × nilai keseluruhan kontrak sebelum PPN × jumlah hari kalender keterlambatan akibat kesalahan PIHAK KEDUA. Nilai dasar sebelum PPN Rp {nilai_sskk}. Nilai dan tanggal dasar diverifikasi pada Lampiran III. ",
+        "Denda dihitung mulai hari kalender setelah batas penyelesaian kontraktual yang sah sampai tanggal pekerjaan/bagian pekerjaan yang memenuhi syarat dinyatakan selesai sesuai bukti pemeriksaan dan ketentuan kontrak. Jika dilakukan pemutusan, perhitungan dan saat akhir denda mengikuti ketentuan pemutusan kontrak yang berlaku. Hari yang secara sah bukan tanggung jawab penyedia tidak dibebankan tanpa dasar. Tidak ada denda ganda untuk objek dan periode yang sama."
+    ]
+}

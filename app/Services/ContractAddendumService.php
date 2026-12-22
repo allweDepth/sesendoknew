@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__.'/ContractAccessService.php';
 require_once __DIR__.'/ContractAddendumPolicy.php';
+require_once __DIR__.'/ContractFirstOpportunityForms.php';
 require_once __DIR__.'/ContractAddendumEffectiveService.php';
 
 final class ContractAddendumService
@@ -60,6 +61,23 @@ final class ContractAddendumService
         return $row;
     }
 
+    private function supportsFirstOpportunity(array $contract, array $row, array $schedule): bool
+    {
+        return ($contract['kd_wilayah'] ?? '') === '76.01' && ($contract['kd_opd'] ?? '') === '1.03.0.00.0.00.01.0000'
+            && ContractFirstOpportunityForms::eligible($row['profil'], $row['perubahan'], $schedule);
+    }
+
+    private function firstOpportunitySelected(array $contract, array $row, array $schedule): bool
+    {
+        return $this->supportsFirstOpportunity($contract, $row, $schedule)
+            && !empty($row['perubahan']['data_dokumen']['sop_pk03']);
+    }
+
+    private function coveredByFirstOpportunity(string $kind): bool
+    {
+        return in_array($kind,['surat','kesanggupan','progres','justek','jadwal','denda_jaminan','kesempatan','addendum'],true);
+    }
+
     public function read(int $contractId, int $id = 0): array
     {
         $contract = $this->contract($contractId);
@@ -75,6 +93,12 @@ final class ContractAddendumService
         $current = $this->effective->current($contractId);
         $lastFinal = current(array_filter($list, static fn($item) => $item['status'] === 'FINAL'));
         $documents = $row ? ContractAddendumPolicy::documents($profile, $changes, (bool)$row['rab_negosiasi']) : [];
+        $sopEligible = $row && $this->supportsFirstOpportunity($contract, $row, $schedule);
+        $sopSelected = $row && $this->firstOpportunitySelected($contract, $row, $schedule);
+        if ($sopSelected) {
+            $documents = array_filter($documents, fn($kind)=>!$this->coveredByFirstOpportunity($kind), ARRAY_FILTER_USE_KEY);
+        }
+        $changes['_pk03'] = $sopSelected;
         $sources = [];
         foreach ($documents as $kind=>$title) {
             $source = ContractAddendumPolicy::documentSource($kind,$profile,$changes);
@@ -88,6 +112,11 @@ final class ContractAddendumService
             'jenis'=>ContractAddendumPolicy::CHANGES,
             'dokumen'=>$documents,
             'sumber_dokumen'=>$sources,
+            'sop_pk03_tersedia'=>$sopEligible,
+            'formulir_ks'=>$sopSelected ? ContractFirstOpportunityForms::catalog() : [],
+            'alur_ks'=>$sopEligible ? ContractFirstOpportunityForms::workflow() : [],
+            'varian_ks'=>$sopSelected ? ContractFirstOpportunityForms::variant($row) : '',
+            'ks_edit_akhir'=>$sopSelected && $row['status'] === 'FINAL' && $this->canManage($contract),
             'contoh'=>$examples,
             'rujukan_dokumen'=>ContractAddendumPolicy::documentReferences($documents),
             'tingkat_scm'=>ContractAddendumPolicy::scmStage($profile,$changes),
@@ -122,7 +151,8 @@ final class ContractAddendumService
                 $id = (int)$row['id'];
                 $reportReceipt = $action === 'file-save' && ($input['kategori'] ?? '') === 'kppn'
                     && empty($input['file_id']) && !empty($row['perubahan']['apbn']);
-                if ($row['status'] !== 'DRAF' && !$reportReceipt && $action !== 'apply-legacy') {
+                $followUp = $row['status'] === 'FINAL' && $this->canMaintainFirstOpportunity($contract,$row,$action,$input);
+                if ($row['status'] !== 'DRAF' && !$reportReceipt && !$followUp && $action !== 'apply-legacy') {
                     throw new InvalidArgumentException('Addendum final bersifat arsip.');
                 }
                 if ((int)($input['versi'] ?? 0) !== (int)$row['versi']) {
@@ -133,6 +163,8 @@ final class ContractAddendumService
                     'apply-legacy' => $this->applyLegacy($contract, $row, $input['alokasi'] ?? []),
                     'save' => $this->saveChanges($row, $input),
                     'document-data' => $this->saveDocumentData($row, $input),
+                    'ks-settings' => $this->saveFirstOpportunitySettings($contract, $row, $input),
+                    'ks-data' => $this->saveFirstOpportunityData($contract, $row, $input),
                     'proposal' => $this->saveProposal($row, $input),
                     'negotiation' => $this->saveNegotiation($row, $input),
                     'file-save' => $this->saveFile($contract, $row, $input, $upload),
@@ -276,6 +308,39 @@ final class ContractAddendumService
         return ['perubahan'=>$this->encode($changes)];
     }
 
+    private function canMaintainFirstOpportunity(array $contract, array $row, string $action, array $input): bool
+    {
+        if (!in_array($action,['ks-data','file-save','file-delete'],true) || empty($row['perubahan']['kesempatan'])
+            || !$this->firstOpportunitySelected($contract,$row,$this->opportunitySchedule($contract,$row))) return false;
+        if ($action === 'ks-data') return ContractFirstOpportunityForms::followUp((string)($input['kind'] ?? ''));
+        $id = (int)($input['file_id'] ?? 0);
+        $newCategory = (string)($input['kategori'] ?? '');
+        if ($action === 'file-save' && !ContractFirstOpportunityForms::followUp($newCategory)) return false;
+        return !$id || ContractFirstOpportunityForms::followUp($this->file((int)$row['id'],$id,false)['kategori']);
+    }
+
+    private function saveFirstOpportunitySettings(array $contract, array $row, array $input): array
+    {
+        if (empty($row['perubahan']['kesempatan'])
+            || !$this->supportsFirstOpportunity($contract, $row, $this->opportunitySchedule($contract,$row))) {
+            throw new InvalidArgumentException('SOP KS-03 tersedia untuk kesempatan pertama pekerjaan konstruksi DPUPR Kabupaten Pasangkayu.');
+        }
+        $changes = $row['perubahan'];
+        $changes['data_dokumen']['sop_pk03'] = ($input['sop_pk03'] ?? '') === '1';
+        return ['perubahan'=>$this->encode($changes)];
+    }
+
+    private function saveFirstOpportunityData(array $contract, array $row, array $input): array
+    {
+        $changes = $row['perubahan'];
+        if (empty($changes['kesempatan']) || !$this->firstOpportunitySelected($contract,$row,$this->opportunitySchedule($contract,$row))) {
+            throw new InvalidArgumentException('Pilih SOP KS-03 untuk paket ini terlebih dahulu.');
+        }
+        $kind = $this->string($input['kind'] ?? '', 5, true);
+        $changes['data_dokumen']['ks'] = ContractFirstOpportunityForms::save($row,$kind,$input['values'] ?? [],$input['tables'] ?? []);
+        return ['perubahan'=>$this->encode($changes)];
+    }
+
     private function opportunitySchedule(array $contract, array $row): array
     {
         if (isset($row['perubahan']['jadwal_kesempatan'])) return $row['perubahan']['jadwal_kesempatan'];
@@ -298,22 +363,23 @@ final class ContractAddendumService
         ];
     }
 
-    private function validateOpportunity(array $row, array $schedule): void
+    private function validateOpportunity(array $row, array $schedule, bool $sop): void
     {
         $data = $row['perubahan']['data_dokumen'] ?? [];
         if ($row['profil']['swakelola'] || empty($schedule['batas_awal']) || $schedule['hari'] < 1) {
             throw new InvalidArgumentException('Pemberian kesempatan memerlukan batas pelaksanaan sebelumnya dan tanggal selesai yang lebih akhir.');
         }
-        foreach (['aturan','tanggal_progres','progres','sisa','analisis','rencana','denda','jaminan_pelaksanaan'] as $field) {
+        $fields = $sop ? ['aturan','progres'] : ['aturan','tanggal_progres','progres','sisa','analisis','rencana','denda','jaminan_pelaksanaan'];
+        foreach ($fields as $field) {
             if (($data[$field] ?? '') === '') {
                 throw new InvalidArgumentException('Lengkapi ketentuan, hasil pemeriksaan, penilaian PPK, jadwal, denda, dan jaminan pada Dokumen dan Cetak.');
             }
         }
-        if ($data['tanggal_progres'] > $row['tanggal']) {
+        if (!$sop && $data['tanggal_progres'] > $row['tanggal']) {
             throw new InvalidArgumentException('Tanggal pemeriksaan progres harus paling lambat pada tanggal adendum.');
         }
         $guaranteeEnd = $data['tanggal_akhir_jaminan'] ?? '';
-        if ((!empty($row['perubahan']['jaminan']) || $guaranteeEnd !== '') && $guaranteeEnd < $row['perubahan']['tanggal_selesai']) {
+        if (!$sop && (!empty($row['perubahan']['jaminan']) || $guaranteeEnd !== '') && $guaranteeEnd < $row['perubahan']['tanggal_selesai']) {
             throw new InvalidArgumentException('Masa berlaku jaminan harus mencakup batas akhir pemberian kesempatan.');
         }
         if ($data['aturan'] === 'lkpp_2026') {
@@ -324,7 +390,7 @@ final class ContractAddendumService
                 throw new InvalidArgumentException('Ketentuan umum LKPP membatasi kesempatan pertama hingga 50 hari kalender, dengan satu kesempatan kedua berdasarkan kebutuhan.');
             }
         }
-        if ($schedule['lintas_tahun'] && ($data['dana_lintas_tahun'] ?? '') === '') {
+        if (!$sop && $schedule['lintas_tahun'] && ($data['dana_lintas_tahun'] ?? '') === '') {
             throw new InvalidArgumentException('Catat sumber dana dan dasar penganggaran untuk sisa pekerjaan lintas tahun.');
         }
     }
@@ -423,7 +489,9 @@ final class ContractAddendumService
         }
         if (!empty($changes['kesempatan'])) {
             $schedule = $this->opportunitySchedule($contract, $row);
-            $this->validateOpportunity($row, $schedule);
+            $sop = $this->firstOpportunitySelected($contract,$row,$schedule);
+            $this->validateOpportunity($row, $schedule, $sop);
+            if ($sop) ContractFirstOpportunityForms::assertAddendum($row,$schedule,ContractFirstOpportunityForms::variant($row));
             $changes['lintas_tahun'] = $schedule['lintas_tahun'];
             $changes['jadwal_kesempatan'] = $schedule;
         }
@@ -443,7 +511,7 @@ final class ContractAddendumService
         if ($after > $before && ContractAddendumPolicy::aboveLimit($initial, $after) && ($row['profil']['swakelola'] || !$changes['darurat'])) {
             throw new InvalidArgumentException('Kenaikan kumulatif melebihi 10% dari nilai awal. Untuk kontrak penyedia, pengecualian memerlukan keadaan darurat dan persetujuan PA.');
         }
-        $checklist = ContractAddendumPolicy::checklist($row['profil'], $changes, $initial, $before, $after);
+        $checklist = ContractAddendumPolicy::checklist($row['profil'], $changes + ['_pk03'=>$sop ?? false], $initial, $before, $after);
         $present = array_column($this->files((int)$row['id']), 'kategori');
         foreach ($checklist as $key=>[$label,$required]) {
             if ($required && !in_array($key,$present,true)) throw new InvalidArgumentException('Berkas wajib belum diunggah. '.$label.'.');
@@ -481,7 +549,9 @@ final class ContractAddendumService
     {
         $changes = $row['perubahan'];
         if (!empty($changes['kesempatan'])) {
-            $changes['lintas_tahun'] = $this->opportunitySchedule($contract, $row)['lintas_tahun'];
+            $schedule = $this->opportunitySchedule($contract, $row);
+            $changes['lintas_tahun'] = $schedule['lintas_tahun'];
+            $changes['_pk03'] = $this->firstOpportunitySelected($contract,$row,$schedule);
         }
         $files = ContractAddendumPolicy::checklist($row['profil'], $changes, (float)$row['nilai_awal'],
             (float)$row['nilai_sebelum'], $this->amount($row, $row['rab_negosiasi']));
@@ -546,13 +616,22 @@ final class ContractAddendumService
         return $this->file($id,$file,true);
     }
 
-    public function documentPdf(int $contractId, int $id, string $kind, bool $forSignature = false): string
+    public function documentPdf(int $contractId, int $id, string $kind, bool $forSignature = false, string $format = 'pdf'): string
     {
         $contract = $this->contract($contractId);
         $row = $this->row($contractId, $id);
         $changes = $row['perubahan'];
+        $schedule = !empty($changes['kesempatan']) ? $this->opportunitySchedule($contract, $row) : [];
+        $ks = ContractFirstOpportunityForms::catalog()[$kind] ?? null;
+        $sop = $this->firstOpportunitySelected($contract,$row,$schedule);
+        if ($ks) {
+            if (!$sop) throw new InvalidArgumentException('Dokumen tidak tersedia.');
+            return $this->firstOpportunityDocument($contract,$row,$kind,$ks,$schedule,$forSignature,$format);
+        }
         $documents = ContractAddendumPolicy::documents($row['profil'], $changes, (bool)$row['rab_negosiasi']);
-        if (!isset($documents[$kind])) throw new InvalidArgumentException('Dokumen tidak tersedia.');
+        if (!isset($documents[$kind]) || $format === 'word' || ($sop && $this->coveredByFirstOpportunity($kind))) {
+            throw new InvalidArgumentException('Dokumen tidak tersedia.');
+        }
 
         require_once __DIR__.'/ContractOfficialService.php';
         require_once __DIR__.'/ContractAddendumPdfService.php';
@@ -581,24 +660,57 @@ final class ContractAddendumService
                 }
             }
         }
-        $vendor = empty($contract['rekanan_id']) ? [] : ($this->db->query(
-            'SELECT nama_perusahaan,direktur,jabatan,alamat FROM rekanan_neo WHERE id=? AND kd_wilayah=? AND is_deleted=0',
-            [$contract['rekanan_id'],$contract['kd_wilayah']]
-        )->fetch() ?: []);
-        $schedule = !empty($changes['kesempatan']) ? $this->opportunitySchedule($contract, $row) : [];
         // Resolve the responsible official on the date of this document.
         $official = ContractOfficialService::resolve(array_replace($contract, [
             'tanggal_kontrak'=>($data['tanggal_'.$reference] ?? '') ?: $row['tanggal'],
         ]));
         return (new ContractAddendumPdfService())->render(
-            $kind, $documents[$kind], $row, $official, $vendor, $this->user,
+            $kind, $documents[$kind], $row, $official, $this->vendor($contract), $this->user,
             $this->amount($row, $row['rab_negosiasi']), $schedule
         );
     }
 
+    private function firstOpportunityDocument(
+        array $contract, array $row, string $kind, array $schema, array $schedule, bool $forSignature, string $format
+    ): string {
+        $forms = ContractFirstOpportunityForms::data($row);
+        $inputs = $forms[$schema['storage']]['values'] ?? [];
+        if ($forSignature) {
+            if (!$this->canManage($contract) || ($row['status'] !== 'DRAF' && !$schema['follow_up'])) {
+                throw new ContractAssignmentAccessDenied('Cetak untuk tanda tangan tersedia untuk pengelola addendum.');
+            }
+            if (ContractFirstOpportunityForms::isAddendum($kind)) {
+                if (($row['perubahan']['data_dokumen']['progres'] ?? '') === '') {
+                    throw new DomainException('Simpan progres fisik terverifikasi sebelum mencetak adendum untuk tanda tangan.');
+                }
+                ContractFirstOpportunityForms::assertAddendum($row,$schedule,$kind);
+            } elseif (isset($schema['fields']['nomor']) && (empty($inputs['nomor']) || empty($inputs['tanggal']))) {
+                throw new DomainException('Simpan nomor dan tanggal dokumen sebelum mencetak untuk tanda tangan.');
+            }
+            if ($kind === 'ks14' && (($forms['ks05']['values']['keputusan'] ?? '') !== 'tidak_layak'
+                || empty($inputs['alasan']) || empty($inputs['tindak_lanjut']))) {
+                throw new DomainException('Simpan keputusan tidak layak pada KS-05, alasan penolakan, dan tindak lanjut sebelum mencetak KS-14.');
+            }
+        }
+        require_once __DIR__.'/ContractOfficialService.php';
+        require_once __DIR__.'/ContractFirstOpportunityOutput.php';
+        $official = ContractOfficialService::resolve(array_replace($contract, [
+            'tanggal_kontrak'=>($inputs['tanggal'] ?? '') ?: $row['tanggal'],
+        ]));
+        return (new ContractFirstOpportunityOutput())->render($kind,$format,$row,$official,$this->vendor($contract),$this->user,$schedule);
+    }
+
+    private function vendor(array $contract): array
+    {
+        return empty($contract['rekanan_id']) ? [] : ($this->db->query(
+            'SELECT nama_perusahaan,direktur,jabatan,alamat FROM rekanan_neo WHERE id=? AND kd_wilayah=? AND is_deleted=0',
+            [$contract['rekanan_id'],$contract['kd_wilayah']]
+        )->fetch() ?: []);
+    }
+
     private function file(int $id, int $file, bool $content): array
     {
-        $fields = $content ? 'nama_file,mime,isi' : 'mime';
+        $fields = $content ? 'nama_file,mime,isi' : 'mime,kategori';
         $data = $this->db->query("SELECT $fields FROM kontrak_addendum_file_neo WHERE id=? AND addendum_id=?", [$file,$id])->fetch();
         if (!$data) throw new InvalidArgumentException('Lampiran tidak ditemukan.');
         return $data;

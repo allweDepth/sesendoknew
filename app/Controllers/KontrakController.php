@@ -352,8 +352,9 @@ class KontrakController extends Controller
     $id = (int)($_GET['id'] ?? 0);
     $kind = is_string($_GET['kind'] ?? null) ? $_GET['kind'] : '';
     $forSignature = ($_GET['format'] ?? '') === 'cetak';
+    $word = ($_GET['format'] ?? '') === 'word';
     try {
-      $pdf = $this->addendumService()->documentPdf((int)($_GET['contract_id'] ?? 0), $id, $kind, $forSignature);
+      $content = $this->addendumService()->documentPdf((int)($_GET['contract_id'] ?? 0), $id, $kind, $forSignature, $word ? 'word' : 'pdf');
     } catch (DomainException $e) {
       http_response_code(422);
       header('Content-Type: text/plain; charset=utf-8');
@@ -365,12 +366,12 @@ class KontrakController extends Controller
       echo 'Dokumen tidak tersedia.';
       return;
     }
-    header('Content-Type: application/pdf');
+    header('Content-Type: '.($word ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf'));
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: private, no-store');
-    $filename = ($forSignature ? '' : 'pratinjau-').$kind.'-'.$id.'.pdf';
-    header('Content-Disposition: inline; filename="'.$filename.'"');
-    echo $pdf;
+    $filename = ($word || $forSignature ? '' : 'pratinjau-').$kind.'-'.$id.($word ? '.docx' : '.pdf');
+    header('Content-Disposition: '.($word ? 'attachment' : 'inline').'; filename="'.$filename.'"');
+    echo $content;
   }
 
   private function addendumService(): ContractAddendumService
