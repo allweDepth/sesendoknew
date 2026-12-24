@@ -16,15 +16,24 @@
   const hint = get('[data-ak-hint]');
   const status = get('[data-ak-status]');
   const canvases = JSON.parse(get('[data-ak-data]').textContent);
+  const canvasByKey = new Map(canvases.map(item => [item.key, item]));
+  const trail = [];
   const ns = 'http://www.w3.org/2000/svg';
   const labels = {
-    start: 'Mulai', end: 'Selesai', task: 'Aktivitas', user: 'Tugas Pengguna', service: 'Tugas Layanan',
+    start: 'Mulai', end: 'Selesai', task: 'Aktivitas', user: 'Tugas Pengguna', service: 'Tugas Layanan', manual: 'Tugas Manual', script: 'Tugas Skrip', send: 'Tugas Kirim', receive: 'Tugas Terima', rule: 'Tugas Aturan Bisnis',
     event: 'Event Antara', exclusive: 'Gateway Eksklusif', parallel: 'Gateway Paralel', inclusive: 'Gateway Inklusif',
     pool: 'Pool', lane: 'Lajur', group: 'Grup', annotation: 'Anotasi', artifact: 'Artefak',
-    subprocess: 'Subproses', Transition: 'Alur Urutan', MessageFlow: 'Alur Pesan', Association: 'Asosiasi',
+    subprocess: 'Subproses', phase: 'Fase', dataObject: 'Objek Data', dataStore: 'Penyimpanan Data',
+    DataInputAssociation: 'Asosiasi Data Masuk', DataOutputAssociation: 'Asosiasi Data Keluar',
+    Dependency: 'Dependensi Visual', DiagramConnector: 'Konektor Diagram', Transition: 'Alur Urutan', MessageFlow: 'Alur Pesan', Association: 'Asosiasi',
   };
-  const shapes = ['start', 'end', 'event', 'task', 'user', 'service', 'exclusive', 'parallel', 'inclusive'];
-  const links = {connect: 'Transition', message: 'MessageFlow', association: 'Association'};
+  const drawings = ['group', 'phase', 'annotation', 'artifact'];
+  const dataKinds = ['dataObject', 'dataStore'];
+  const shapes = ['start', 'end', 'event', 'task', 'user', 'service', 'exclusive', 'parallel', 'inclusive',
+    'subprocess', 'pool', ...drawings.filter(kind => kind !== 'artifact'), ...dataKinds];
+  const mainOnly = ['pool', 'group', 'phase', 'annotation', 'subprocess'];
+  const links = {connect: 'Transition', message: 'MessageFlow', association: 'Association',
+    dataInput: 'DataInputAssociation', dataOutput: 'DataOutputAssociation', dependency: 'Dependency', diagram: 'DiagramConnector'};
   const colors = {start: '#c8f0e7', end: '#fbd9df', event: '#e4f3ff', exclusive: '#fff0cc', parallel: '#fff0cc', inclusive: '#fff0cc'};
   const changes = {};
   const selected = new Set();
@@ -42,12 +51,33 @@
   let previewFrame = 0;
   let pointer;
   let dirty = false;
+  let metadataDirty = false;
   let sending = false;
   let clipboard;
+  let styleClipboard;
+  const undoStack = [];
+  const redoStack = [];
+  const snapshots = new Map();
+  const pendingChanges = new Map();
   const clipboardKey = form ? 'alur-kerja-elements:' + form.elements._csrf.value : '';
   const paletteButtons = [...root.querySelectorAll('[data-ak-tool]')];
   select.value = canvas.key;
   const simulation = window.mountWorkflowSimulation?.({root, inspector, canvases, activeCanvas: () => canvas, markSimulationNode});
+  const gallery = window.mountWorkflowGallery({root, canvases, current: () => canvas, open: navigate});
+  const linkedButton = inspector.querySelector('[data-ak-linked-diagram]');
+  const formatting = window.WorkflowAppearance;
+  const appearance = formatting.mount(properties, current);
+  for (const button of properties.querySelectorAll('[data-ak-property-tab]')) {
+    button.addEventListener('click', () => {
+      for (const tab of properties.querySelectorAll('[data-ak-property-tab]')) {
+        tab.classList.toggle('active', tab === button);
+        tab.setAttribute('aria-pressed', String(tab === button));
+      }
+      for (const panel of properties.querySelectorAll('[data-ak-property-panel]'))
+        panel.hidden = panel.dataset.akPropertyPanel !== button.dataset.akPropertyTab;
+    });
+  }
+  if (form) snapshots.set(canvas.key, snapshot(canvas));
 
   function element(tag, attrs = {}, parent = svg) {
     const item = document.createElementNS(ns, tag);
@@ -56,23 +86,50 @@
     return item;
   }
 
-  function label(parent, value, x, y, length = 22, lines = 3) {
+  function label(parent, value, x, y, length = 22, lines = 3, style = null, bounds = null) {
     if (!value) return;
+    const font = style ? formatting.fontPixels(style) : 13;
+    const spacing = style ? font * style.lineSpacing : 14;
+    if (bounds) {
+      const [left, top, width, height] = bounds;
+      length = Math.max(4, Math.floor((width - 16) / (font * .54)));
+      lines = Math.max(1, Math.floor((height - 12) / spacing));
+      if (style.textAlign !== 'center') x = style.textAlign === 'left' ? left + 8 : left + width - 8;
+      if (style.verticalAlign !== 'middle') y = style.verticalAlign === 'top' ? top + 8 + font / 2 : top + height - 8 - font / 2;
+    }
     const chunks = [];
-    for (const word of value.trim().split(/\s+/)) {
-      if (chunks.length && (chunks.at(-1) + ' ' + word).length <= length) {
-        chunks[chunks.length - 1] += ' ' + word;
-      } else {
-        const characters = [...word];
-        for (let offset = 0; offset < characters.length; offset += length)
-          chunks.push(characters.slice(offset, offset + length).join(''));
+    const paragraphs = value.trim().split(/\r?\n/);
+    for (const [index, paragraph] of paragraphs.entries()) {
+      const prefix = {bullets: '• ', dashes: '– ', numbers: (index + 1) + '. ',
+        letters: String.fromCharCode(65 + index % 26) + '. '}[style?.listStyle] || '';
+      if (style?.wrapText === false) {
+        chunks.push(prefix + paragraph);
+        continue;
       }
+      let line = prefix;
+      for (const word of paragraph.trim().split(/\s+/)) {
+        const joined = line ? line + ' ' + word : word;
+        if (joined.length <= length) {
+          line = joined;
+          continue;
+        }
+        if (line) chunks.push(line);
+        const characters = [...word];
+        while (characters.length > length) chunks.push(characters.splice(0, length).join(''));
+        line = characters.join('');
+      }
+      chunks.push(line);
     }
     const shown = chunks.slice(0, lines);
     if (chunks.length > lines) shown[lines - 1] += '…';
-    const text = element('text', {x, y: y - 7 * (shown.length - 1), 'text-anchor': 'middle', 'dominant-baseline': 'middle'}, parent);
+    const offset = (shown.length - 1) * spacing;
+    const align = bounds ? style.verticalAlign : 'middle';
+    const start = y - (align === 'top' ? 0 : align === 'bottom' ? offset : offset / 2);
+    const anchor = {left: 'start', right: 'end'}[style?.textAlign] || 'middle';
+    const text = element('text', {x, y: start, 'text-anchor': anchor, 'dominant-baseline': 'middle'}, parent);
+    if (style) for (const [key, attribute] of Object.entries(formatting.typography(style))) text.style.setProperty(key, attribute);
     shown.forEach((line, index) => {
-      element('tspan', {x, dy: index ? 14 : 0}, text).textContent = line;
+      element('tspan', {x, dy: index ? spacing : 0}, text).textContent = line;
     });
   }
 
@@ -107,8 +164,7 @@
     const defs = element('defs');
     const grid = element('pattern', {id: 'ak-grid', width: 12, height: 12, patternUnits: 'userSpaceOnUse'}, defs);
     element('path', {d: 'M 12 0 H 0 V 12', fill: 'none', stroke: '#e9eff6'}, grid);
-    const arrow = element('marker', {id: 'ak-arrow', markerWidth: 9, markerHeight: 8, refX: 8, refY: 4, orient: 'auto'}, defs);
-    element('path', {d: 'M 0 0 L 8 4 L 0 8 Z', fill: '#395778'}, arrow);
+
 
     const visible = [...canvas.nodes, ...canvas.bands.filter(band => band.visible)];
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
@@ -148,36 +204,45 @@
     svg.style.width = pixelWidth + 'px';
     svg.style.height = pixelHeight + 'px';
     element('rect', {x: viewLeft, y: viewTop, width: viewWidth, height: viewHeight,
-      fill: gridVisible ? 'url(#ak-grid)' : '#ffffff', 'pointer-events': 'none'});
+      fill: '#ffffff', 'pointer-events': 'none'});
 
     for (const band of canvas.bands.filter(item => item.visible)) {
       const [x, y, w, h] = band.box;
       const g = group(band);
-      element('rect', {x, y, width: w, height: h, fill: band.fill || (band.kind === 'pool' ? '#f4f9ff' : '#ffffff'),
-        stroke: selected.has(band.id) ? '#0075cf' : band.stroke || '#9db4cd', 'stroke-width': selected.has(band.id) ? 2.5 : 1}, g);
+      const visual = formatting.defaultsFor(band);
+      g.setAttribute('opacity', visual.opacity / 100);
+      element('rect', {x, y, width: w, height: h,
+        fill: formatting.fill(visual, band.fill || (band.kind === 'pool' ? '#f4f9ff' : '#ffffff'), defs, defs.childElementCount, element),
+        ...formatting.stroke(visual, band.stroke || '#9db4cd', selected.has(band.id))}, g);
       element('rect', {x, y, width: Math.min(w, 48), height: h, fill: band.kind === 'pool' ? '#dae8f4' : '#edf4fb',
         stroke: '#9db4cd'}, g);
       const text = element('g', {class: 'ak-band-label', transform: 'translate(' + (x + 24) + ' ' + (y + h / 2) + ') rotate(-90)'}, g);
-      label(text, band.name, 0, 0, Math.max(6, Math.floor(h / 7)), 2);
+      label(text, band.name, 0, 0, Math.max(6, Math.floor(h / 7)), 2, visual);
     }
+    if (gridVisible) element('rect', {x: viewLeft, y: viewTop, width: viewWidth, height: viewHeight,
+      fill: 'url(#ak-grid)', 'pointer-events': 'none', 'data-ak-grid-overlay': '1'});
 
-    for (const item of canvas.nodes.filter(node => node.kind === 'group')) drawNode(item);
+    for (const item of canvas.nodes.filter(node => ['group', 'phase'].includes(node.kind))) drawNode(item, defs);
     for (const edge of canvas.edges) {
       const from = nodes.get(edge.from), to = nodes.get(edge.to);
-      const points = edge.points.length > 1 ? edge.points : from && to ? connector(from, to) : [];
+      const visual = formatting.defaultsFor(edge);
+      const points = (visual.routing !== 'imported' || edge.points.length < 2) && from && to
+        ? connector(from, to) : edge.points;
       if (points.length < 2) continue;
       const g = group(edge);
-      const coords = points.map(point => point.join(',')).join(' ');
-      element('polyline', {points: coords, fill: 'none', stroke: 'transparent', 'stroke-width': 16}, g);
-      const style = {points: coords, fill: 'none', stroke: selected.has(edge.id) ? '#0075cf' : edge.stroke || '#395778',
-        'stroke-width': selected.has(edge.id) ? 3 : 1.6};
-      if (edge.kind !== 'Association') style['marker-end'] = 'url(#ak-arrow)';
-      if (edge.kind !== 'Transition') style['stroke-dasharray'] = edge.kind === 'Association' ? '2 5' : '7 4';
-      element('polyline', style, g);
-      const [x, y] = points[Math.floor(points.length / 2)];
-      label(g, edge.name, x + 8, y - 12, 24, 2);
+      g.setAttribute('opacity', visual.opacity / 100);
+      const d = formatting.path(points, visual.routing);
+      element('path', {d, fill: 'none', stroke: 'transparent', 'stroke-width': 16}, g);
+      const color = edge.stroke || '#395778';
+      const pattern = ['Association', 'DataInputAssociation', 'DataOutputAssociation'].includes(edge.kind) ? '2 5'
+        : edge.kind === 'MessageFlow' ? '7 4' : '';
+      const style = formatting.stroke(visual, color, selected.has(edge.id), pattern);
+      element('path', {d, fill: 'none', ...style, ...formatting.arrows(edge, visual, style.stroke, defs, defs.childElementCount, element)}, g);
+      const route = g.lastElementChild;
+      const middle = route.getPointAtLength(route.getTotalLength() / 2);
+      label(g, edge.name, middle.x, middle.y - visual.labelOffset, 32, 3, visual);
     }
-    for (const node of canvas.nodes.filter(item => item.kind !== 'group')) drawNode(node);
+    for (const node of canvas.nodes.filter(item => !['group', 'phase'].includes(item.kind))) drawNode(node, defs);
     const marked = simulationMark && nodes.get(simulationMark.id);
     if (marked) {
       const [x, y, w, h] = marked.box;
@@ -197,26 +262,55 @@
     get('[data-ak-count]').textContent = canvas.nodes.length + ' elemen · ' + canvas.edges.length + ' konektor';
   }
 
-  function drawNode(item) {
+  function drawNode(item, defs) {
     const [x, y, w, h] = item.box;
     const cx = x + w / 2, cy = y + h / 2;
     const g = group(item);
-    const stroke = {fill: item.fill || colors[item.kind] || '#fff', stroke: selected.has(item.id) ? '#0075cf' : item.stroke || '#426387',
-      'stroke-width': selected.has(item.id) ? 3 : item.kind === 'end' ? 2.8 : 1.65};
+    const visual = formatting.defaultsFor(item);
+    g.setAttribute('opacity', visual.opacity / 100);
+    visual.backgroundColor = visual.fillMode === 'none' ? '#ffffff' : item.fill || colors[item.kind] || '#ffffff';
+    const filter = formatting.shadow(visual, defs, defs.childElementCount, element);
+    if (filter) g.setAttribute('filter', filter);
+    const stroke = {fill: formatting.fill(visual, item.fill || colors[item.kind] || '#fff', defs, defs.childElementCount, element),
+      ...formatting.stroke(visual, item.stroke || '#426387', selected.has(item.id), ['group','phase'].includes(item.kind) ? '5 4' : '')};
     if (['start', 'end', 'event'].includes(item.kind)) {
       element('ellipse', {cx, cy, rx: w / 2, ry: h / 2, ...stroke}, g);
       if (item.kind === 'event') element('ellipse', {cx, cy, rx: w * .39, ry: h * .39, fill: 'none', stroke: stroke.stroke}, g);
-      label(g, item.name, cx, y + h + 16);
+      label(g, item.name, cx, y + h + 16, 30, 3, visual);
     } else if (['exclusive', 'parallel', 'inclusive'].includes(item.kind)) {
       element('polygon', {points: [[cx, y], [x + w, cy], [cx, y + h], [x, cy]].map(p => p.join(',')).join(' '), ...stroke}, g);
       label(g, item.kind === 'parallel' ? '+' : item.kind === 'inclusive' ? '○' : '×', cx, cy);
-      label(g, item.name, cx, y + h + 15);
+      label(g, item.name, cx, y + h + 15, 30, 3, visual);
     } else {
-      if (item.kind === 'group') Object.assign(stroke, {fill: 'none', 'stroke-dasharray': '5 4'});
-      element('rect', {x, y, width: w, height: h, rx: item.kind === 'annotation' ? 0 : 7, ...stroke}, g);
-      const badge = {user: '♙', service: '⚙', subprocess: '⊞'}[item.kind];
+      if (['group','phase'].includes(item.kind)) stroke.fill = 'none';
+      if (item.kind === 'annotation') {
+        element('rect', {x, y, width: w, height: h, fill: 'transparent'}, g);
+        element('path', {d: 'M ' + (x + 12) + ' ' + y + ' H ' + x + ' V ' + (y + h) + ' h 12', ...stroke, fill: 'none'}, g);
+      } else if (item.kind === 'dataObject') {
+        element('path', {d: 'M ' + x + ' ' + y + ' h ' + (w - 14) + ' l 14 14 v ' + (h - 14) + ' h ' + (-w) + ' Z', ...stroke}, g);
+        element('path', {d: 'M ' + (x + w - 14) + ' ' + y + ' v 14 h 14', ...stroke, fill: 'none'}, g);
+      } else if (item.kind === 'dataStore') {
+        const cap = Math.min(12, h / 4);
+        element('path', {d: 'M ' + x + ' ' + (y + cap) + ' a ' + (w / 2) + ' ' + cap + ' 0 0 1 ' + w + ' 0 v ' + (h - cap * 2)
+          + ' a ' + (w / 2) + ' ' + cap + ' 0 0 1 ' + (-w) + ' 0 Z', ...stroke}, g);
+        element('ellipse', {cx, cy: y + cap, rx: w / 2, ry: cap, ...stroke}, g);
+      } else {
+        element('rect', {x, y, width: w, height: h, rx: visual.cornerRadius, ...stroke}, g);
+      }
+      const badge = {user: '♙', service: '⚙', manual: '✎', script: '≡', send: '✉', receive: '✉', rule: '▤'}[item.kind];
       if (badge) label(g, badge, x + 12, y + 12);
-      label(g, item.name, cx, item.kind === 'group' ? y + 12 : cy, Math.max(5, Math.floor((w - 16) / 7)), 3);
+      const labelHeight = item.kind === 'subprocess' ? h - 15 : h;
+      const overlayTitle = ['group', 'phase'].includes(item.kind);
+      label(g, item.name, cx, overlayTitle ? y + 12 : y + labelHeight / 2, 22, 3, visual,
+        overlayTitle ? null : [x, y, w, labelHeight]);
+      if (item.kind === 'subprocess') {
+        const attributes = item.targetCanvas ? {'data-ak-subprocess': item.targetCanvas, tabindex: '0', role: 'button',
+          'aria-label': 'Buka ' + canvasByKey.get(item.targetCanvas)?.title} : {};
+        const marker = element('g', attributes, g);
+        const edge = y + h - 18;
+        element('rect', {x: cx - 7, y: edge, width: 14, height: 14, fill: '#fff', stroke: stroke.stroke}, marker);
+        element('path', {d: 'M ' + (cx - 4) + ' ' + (edge + 7) + ' h 8 M ' + cx + ' ' + (edge + 3) + ' v 8', stroke: stroke.stroke}, marker);
+      }
     }
   }
 
@@ -242,29 +336,77 @@
     properties.hidden = !item;
     inspector.querySelector('[data-ak-no-selection]').hidden = !!item;
     if (!item) return;
+    const target = canvasByKey.get(item.targetCanvas);
+    linkedButton.hidden = !target;
+    linkedButton.textContent = target ? 'Buka ' + target.title : '';
     inspector.querySelector('[data-ak-kind]').textContent = labels[item.kind] || 'Elemen';
+    inspector.querySelector('[data-ak-selection-title]').textContent = item.name || 'Tanpa label';
+    const isEdge = !item.box;
+    const node = canvas.nodes.includes(item);
+    const band = canvas.bands.includes(item);
     properties.elements.name.value = item.name || '';
     properties.elements.docs.value = item.docs || '';
     properties.elements.condition.value = item.condition || '';
-    for (const field of ['docs', 'condition', 'box', 'fill', 'stroke']) {
+    for (const field of ['docs', 'condition', 'box', 'fill', 'subflow', 'connectorStyle', 'vertical', 'corners', 'presets', 'shadow', 'taskType', 'sequenceMode']) {
       const container = inspector.querySelector('[data-ak-field="' + field + '"]');
       if (!container) continue;
       const available = ({
-        docs: Object.hasOwn(item, 'docs'), condition: item.kind === 'Transition', box: canvas.nodes.includes(item),
-        fill: !!item.box && item.kind !== 'group', stroke: true,
+        docs: Object.hasOwn(item, 'docs'), condition: item.kind === 'Transition', box: node,
+        fill: !isEdge && item.kind !== 'group', subflow: item.linkable, connectorStyle: isEdge, vertical: node,
+        corners: node && !['start', 'end', 'event', 'exclusive', 'inclusive', 'parallel'].includes(item.kind),
+        presets: !isEdge && !['group','phase'].includes(item.kind), shadow: node,
+        taskType: item.taskEditable, sequenceMode: item.kind === 'Transition',
       })[field];
       container.hidden = !available;
-      container.querySelectorAll('input,textarea').forEach(input => { input.disabled = !available; });
+      container.querySelectorAll('input,textarea,select').forEach(input => { input.disabled = !available; });
+    }
+    if (form && item.taskEditable) window.jQuery('#ak-task-kind', inspector).closest('.ui.dropdown').dropdown('set selected', item.kind);
+    if (form && item.kind === 'Transition') {
+      window.jQuery('#ak-sequence-mode', inspector).closest('.ui.dropdown').dropdown('set selected',
+        item.defaultRoute ? 'default' : item.condition ? 'conditional' : 'normal');
+    }
+    if (item.linkable && properties.elements.subflow) {
+      const targets = window.jQuery(properties.elements.subflow.closest('.ui.dropdown') ?? properties.elements.subflow);
+      targets.dropdown('clear');
+      if (target && !target.sub) targets.dropdown('set selected', target.key);
     }
     if (form) {
       properties.elements.fill.value = item.fill || colors[item.kind] || '#ffffff';
       properties.elements.stroke.value = item.stroke || '#426387';
-      if (item.box) {
-        [properties.elements.x.value, properties.elements.y.value, properties.elements.width.value, properties.elements.height.value] = item.box;
-      }
+      appearance.show(item);
     }
+    if (item.box) {
+      [properties.elements.x.value, properties.elements.y.value, properties.elements.width.value, properties.elements.height.value] = item.box;
+    }
+    showConnections(item);
     const deletion = inspector.querySelector('[data-ak-delete]');
-    if (deletion) deletion.hidden = canvas.bands.includes(item);
+    if (deletion) deletion.hidden = band;
+  }
+
+  function showConnections(item) {
+    const list = properties.querySelector('[data-ak-connections]');
+    list.replaceChildren();
+    const all = [...canvas.nodes, ...canvas.bands];
+    const rows = item.box ? canvas.edges.flatMap(edge => edge.from === item.id ? [['Keluar', edge.to]] :
+      edge.to === item.id ? [['Masuk', edge.from]] : []) : [['Sumber', item.from], ['Tujuan', item.to]];
+    const lane = canvas.bands.find(entry => entry.id === item.lane || entry.id === item.parent);
+    if (lane) rows.unshift([lane.kind === 'pool' ? 'Pool' : 'Lajur', lane.id]);
+    for (const [direction, id] of rows) {
+      const target = all.find(entry => entry.id === id);
+      if (!target) continue;
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'ui tiny basic fluid button';
+      row.textContent = direction + ' · ' + (target.name || labels[target.kind] || 'Elemen');
+      row.addEventListener('click', () => {
+        setTool('select');
+        activate(id);
+        const element = [...svg.querySelectorAll('[data-ak-node]')].find(entry => entry.dataset.akNode === id);
+        element?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      });
+      list.append(row);
+    }
+    if (!list.childElementCount) list.textContent = 'Belum ada hubungan.';
   }
 
   function notice(message, error = false) {
@@ -289,8 +431,65 @@
     const [diagram, view] = canvas.key.split(':');
     changes[diagram] ??= {};
     changes[diagram][view] ??= [];
+    if (!pendingChanges.has(canvas.key)) {
+      const key = canvas.key;
+      pendingChanges.set(key, changes[diagram][view].length);
+      queueMicrotask(() => commitEdit(key));
+    }
     changes[diagram][view].push(operation);
     dirty = true;
+  }
+
+  function snapshot(item) {
+    return structuredClone({nodes: item.nodes, bands: item.bands, edges: item.edges, owners: item.owners});
+  }
+
+  function updateHistoryButtons() {
+    get('[data-ak-undo]').disabled = !undoStack.length;
+    get('[data-ak-redo]').disabled = !redoStack.length;
+  }
+
+  function commitEdit(key) {
+    const offset = pendingChanges.get(key);
+    if (offset === undefined) return;
+    pendingChanges.delete(key);
+    const [diagram, view] = key.split(':');
+    const after = snapshot(canvasByKey.get(key));
+    const operations = changes[diagram][view].slice(offset);
+    undoStack.push({key, offset, operations, before: snapshots.get(key), after});
+    if (undoStack.length > 32) undoStack.shift();
+    snapshots.set(key, after);
+    redoStack.length = 0;
+    updateHistoryButtons();
+  }
+
+  function travelHistory(redo) {
+    if (sending) return;
+    commitEdit(canvas.key);
+    const from = redo ? redoStack : undoStack;
+    const to = redo ? undoStack : redoStack;
+    const entry = from.pop();
+    if (!entry) return;
+    const {key, offset, operations, before, after} = entry;
+    const data = redo ? after : before;
+    const [diagram, view] = key.split(':');
+    if (redo) {
+      changes[diagram] ??= {};
+      changes[diagram][view] ??= [];
+      changes[diagram][view].push(...operations);
+    } else {
+      changes[diagram][view].splice(offset);
+      if (!changes[diagram][view].length) delete changes[diagram][view];
+      if (!Object.keys(changes[diagram]).length) delete changes[diagram];
+    }
+    Object.assign(canvasByKey.get(key), structuredClone(data));
+    snapshots.set(key, data);
+    to.push(entry);
+    dirty = metadataDirty || Object.keys(changes).length > 0;
+    selected.clear();
+    navigate(key, false);
+    showProperties();
+    updateHistoryButtons();
   }
 
   function position(event) {
@@ -300,6 +499,9 @@
   function shapeSize(kind) {
     if (['start', 'end', 'event'].includes(kind)) return [36, 36];
     if (['parallel', 'exclusive', 'inclusive'].includes(kind)) return [50, 50];
+    if (dataKinds.includes(kind)) return [105, 67];
+    if (kind === 'pool') return [520, 190];
+    if (kind === 'group' || kind === 'phase') return [245, 145];
     return [140, 64];
   }
 
@@ -421,20 +623,39 @@
 
   function addNode(kind, box, name = labels[kind], docs = '') {
     const target = placement(box[0] + box[2] / 2, box[1] + box[3] / 2);
-    if (!target.owner) return null;
-    const item = {id: uuid(), kind, box, name, docs, ...target};
-    canvas.nodes.push(item);
-    record({action: 'addNode', ...item});
+    if (canvas.sub && mainOnly.includes(kind)) return null;
+    if (!target.owner && !drawings.includes(kind) && kind !== 'pool') return null;
+    const item = {id: uuid(), kind, box, name, docs, linkable: kind === 'task', taskEditable: ['task','user','service'].includes(kind), ...target};
+    if (kind === 'pool') {
+      item.owner = uuid();
+      item.visible = true;
+      item.parent = '';
+      canvas.owners.push({id: item.owner, name});
+      canvas.bands.push(item);
+      record({action: 'addPool', ...item});
+    } else {
+      if (drawings.includes(kind)) item.owner = '';
+
+      canvas.nodes.push(item);
+      record({action: 'addNode', ...item});
+    }
     return item;
   }
 
   function addEdge(from, to, name = '', condition = '', kind = 'Transition') {
     if (!from?.box || !to?.box || from === to) return null;
     const participant = item => item.kind === 'pool' ? item.owner || item.id : item.owner;
-    if (kind === 'Transition' && (!canvas.nodes.includes(from) || !canvas.nodes.includes(to) || !from.owner || from.owner !== to.owner)) return null;
-    if (kind === 'MessageFlow' && (!participant(from) || !participant(to) || participant(from) === participant(to))) return null;
-    if (canvas.sub && kind !== 'Transition') return null;
-    const edge = {id: uuid(), from: from.id, to: to.id, name, condition, kind, points: connector(from, to)};
+    const activity = item => canvas.nodes.includes(item) && !drawings.includes(item.kind) && !dataKinds.includes(item.kind);
+    const same = from.owner && from.owner === to.owner;
+    if (kind === 'Transition' && (!activity(from) || !activity(to) || !same)) return null;
+    if (kind === 'Dependency' && (!activity(from) || !activity(to))) return null;
+    if (kind === 'MessageFlow' && ((!activity(from) && from.kind !== 'pool') || (!activity(to) && to.kind !== 'pool')
+      || !participant(from) || !participant(to) || participant(from) === participant(to))) return null;
+    if (kind === 'DataInputAssociation' && (!same || !dataKinds.includes(from.kind) || !activity(to))) return null;
+    if (kind === 'DataOutputAssociation' && (!same || !activity(from) || !dataKinds.includes(to.kind))) return null;
+    if (canvas.sub && ['MessageFlow', 'Association'].includes(kind)) return null;
+    const edge = {id: uuid(), from: from.id, to: to.id, name, condition, kind, points: connector(from, to),
+      direction: ['Association', 'Transition', 'MessageFlow'].includes(kind) ? '' : 'To'};
     canvas.edges.push(edge);
     record({action: 'addEdge', id: edge.id, from: edge.from, to: edge.to, name, condition, kind});
     return edge;
@@ -466,12 +687,15 @@
         source = node;
         selected.clear();
         selected.add(id);
-        hint.textContent = 'Pilih aktivitas tujuan dalam proses yang sama.';
+        hint.textContent = 'Pilih elemen tujuan untuk ' + labels[links[tool]].toLowerCase() + '.';
       } else {
         const edge = addEdge(source, node, '', '', links[tool]);
         if (!edge) {
           hint.textContent = tool === 'message' ? 'Pilih tujuan pada peserta yang berbeda.'
-            : tool === 'connect' ? 'Pilih tujuan pada proses yang sama.' : 'Pilih tujuan yang berbeda pada diagram induk.';
+            : tool === 'connect' ? 'Pilih dua aktivitas dalam proses yang sama.'
+              : tool === 'dataInput' ? 'Hubungkan objek atau penyimpanan data ke aktivitas dalam proses yang sama.'
+              : tool === 'dataOutput' ? 'Hubungkan aktivitas ke objek atau penyimpanan data dalam proses yang sama.'
+              : 'Pilih dua elemen yang mendukung jenis konektor ini.';
           return;
         }
         selected.clear();
@@ -491,6 +715,11 @@
 
   svg.addEventListener('pointerdown', event => {
     if (event.button !== 0 || sending) return;
+    const subprocess = event.target.closest('[data-ak-subprocess]');
+    if (subprocess) {
+      navigate(subprocess.dataset.akSubprocess);
+      return;
+    }
     const id = event.target.closest('[data-ak-node]')?.dataset.akNode;
     if (form && shapes.includes(tool)) {
       const item = addNode(tool, placementPreview(event).box);
@@ -548,6 +777,12 @@
   svg.addEventListener('pointerup', event => finishDrag(event, false));
   svg.addEventListener('pointercancel', event => finishDrag(event, true));
   svg.addEventListener('keydown', event => {
+    const subprocess = event.target.closest('[data-ak-subprocess]');
+    if (subprocess && ['Enter', ' '].includes(event.key)) {
+      event.preventDefault();
+      navigate(subprocess.dataset.akSubprocess);
+      return;
+    }
     const item = event.target.closest('[data-ak-node]');
     if (item && ['Enter', ' '].includes(event.key)) {
       event.preventDefault();
@@ -556,28 +791,54 @@
     }
   });
 
-  function chooseCanvas() {
-    const next = canvases.find(item => item.key === select.value);
-    if (!next || next === canvas) return;
-    canvas = next;
-    selected.clear();
-    simulationMark = null;
-    setTool('select');
-    manualScale = 1;
-    render();
-    showProperties();
-    viewport.scrollTo(0, 0);
+  function navigate(key, remember = true) {
+    const next = canvasByKey.get(key);
+    if (!next || sending) return;
+    const changed = next !== canvas;
+    if (changed) {
+      if (form) {
+        commitEdit(canvas.key);
+        if (!snapshots.has(key)) snapshots.set(key, snapshot(next));
+      }
+      if (remember) trail.push(canvas.key);
+      canvas = next;
+      selected.clear();
+      simulationMark = null;
+      setTool('select');
+      manualScale = 1;
+      showProperties();
+      simulation?.switchCanvas();
+    }
+    gallery.show(false);
     const url = new URL(location.href);
     url.searchParams.set('diagram', canvas.key);
     history.replaceState(history.state, '', url);
-    simulation?.switchCanvas();
+    get('[data-ak-back]').disabled = !trail.length;
+    const edit = get('[data-ak-edit-link]');
+    if (edit) {
+      url.searchParams.delete('mode');
+      edit.href = url.href;
+    }
+    if (select.value !== key) window.jQuery('#ak-diagram', root).dropdown('set selected', key);
+    render();
+    if (changed) viewport.scrollTo(0, 0);
   }
 
+  get('[data-ak-back]').addEventListener('click', () => { if (trail.length && !sending) navigate(trail.pop(), false); });
+  linkedButton.addEventListener('click', () => navigate(current()?.targetCanvas));
+  svg.addEventListener('dblclick', event => {
+    const id = event.target.closest('[data-ak-node]')?.dataset.akNode;
+    if (tool === 'select') navigate(canvas.nodes.find(item => item.id === id)?.targetCanvas);
+  });
   const initializeDropdown = () => {
     if (!root.isConnected) return;
     const $ = window.jQuery;
-    $(select).on('change.alurKerja', chooseCanvas);
+    $(select).on('change.alurKerja', () => {
+      if (select.value !== canvas.key) navigate(select.value);
+    });
     $('#ak-diagram', root).dropdown();
+    $('#ak-subflow', inspector).dropdown({fullTextSearch: true});
+    $('#ak-task-kind, #ak-sequence-mode', inspector).dropdown();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initializeDropdown, {once: true});
   else initializeDropdown();
@@ -630,8 +891,17 @@
 
   get('[data-ak-validate]').addEventListener('click', () => {
     const problems = [];
+    const unresolved = canvas.nodes.filter(node => node.subTarget && !node.targetCanvas);
+    if (unresolved.length) problems.push(unresolved.length + ' subproses menunjuk ke diagram yang tidak ditemukan.');
+    const mapOnly = /^L\d+(?=\s|[|_.:-]|$)/i.test(canvas.title)
+      && !canvas.nodes.some(node => node.kind === 'start' || node.kind === 'end')
+      && !canvas.edges.some(edge => edge.kind === 'Transition');
+    if (mapOnly && canvas.nodes.some(node => node.owner)) {
+      notice(problems.length ? problems.join(' ') : 'Tautan peta proses valid. Buka diagram BPMN untuk memeriksa jalur eksekusi.', !!problems.length);
+      return;
+    }
     for (const owner of canvas.owners) {
-      const activities = canvas.nodes.filter(node => node.owner === owner.id);
+      const activities = canvas.nodes.filter(node => node.owner === owner.id && !dataKinds.includes(node.kind));
       if (!activities.length) continue;
       const start = activities.filter(node => node.kind === 'start');
       const ends = activities.filter(node => node.kind === 'end');
@@ -672,6 +942,7 @@
     const copy = svg.cloneNode(true);
     copy.querySelector('[data-ak-overlay]')?.remove();
     copy.querySelector('[data-ak-sim-annotation]')?.remove();
+    copy.querySelector('[data-ak-grid-overlay]')?.remove();
     const [, , width, height] = drawingBounds;
     copy.setAttribute('viewBox', drawingBounds.join(' '));
     const ratio = Math.min(1, 4096 / Math.max(width, height));
@@ -712,7 +983,7 @@
   let draggingTool = false;
   for (const button of paletteButtons) {
     const kind = button.dataset.akTool;
-    button.addEventListener('click', () => setTool(kind));
+    if (kind !== 'lane') button.addEventListener('click', () => setTool(kind));
     if (!shapes.includes(kind)) continue;
     button.draggable = true;
     button.addEventListener('dragstart', event => {
@@ -758,19 +1029,58 @@
     if (!item || sending) return;
     const values = new FormData(properties);
     const name = values.get('name');
+    let sequenceMode = values.get('sequenceMode');
+    const condition = values.get('condition')?.trim() || '';
+    if (sequenceMode === 'normal' && condition && !item.condition && !item.defaultRoute) sequenceMode = 'conditional';
+    if (sequenceMode === 'conditional' && !condition) {
+      notice('Isi kondisi untuk alur bersyarat.', true);
+      properties.elements.condition.focus();
+      return;
+    }
     const edit = {action: 'properties', id: item.id, name};
     let textChanged = name !== item.name;
     item.name = name;
-    for (const field of ['docs', 'condition']) {
-      if (!values.has(field) || item[field] === values.get(field)) continue;
-      edit[field] = item[field] = values.get(field);
+    if (values.has('docs') && item.docs !== values.get('docs')) {
+      edit.docs = item.docs = values.get('docs');
+      textChanged = true;
+    }
+    if (values.has('taskKind') && item.kind !== values.get('taskKind')) {
+      edit.taskKind = item.kind = values.get('taskKind');
+      item.linkable = item.kind === 'task';
+      textChanged = true;
+    }
+    const oldMode = item.defaultRoute ? 'default' : item.condition ? 'conditional' : 'normal';
+    if (sequenceMode && (sequenceMode !== oldMode || sequenceMode === 'conditional' && condition !== item.condition)) {
+      edit.sequenceMode = sequenceMode;
+      item.defaultRoute = sequenceMode === 'default';
+      if (item.defaultRoute) for (const other of canvas.edges) {
+        if (other !== item && other.from === item.from && other.defaultRoute) other.defaultRoute = false;
+      }
+      edit.condition = item.condition = sequenceMode === 'conditional' ? condition : '';
       textChanged = true;
     }
     if (textChanged) record(edit);
+    const target = canvasByKey.get(values.get('subflow'));
+    if (item.linkable && target && !target.sub && target.key !== item.targetCanvas) {
+      if (target.key.split(':')[0] === canvas.key.split(':')[0]) {
+        notice('Pilih diagram tujuan dari diagram induk yang berbeda.', true);
+      } else {
+        item.targetCanvas = target.key;
+        item.kind = 'subprocess';
+        item.taskEditable = false;
+        record({action: 'subflow', id: item.id, target: Number(target.key.split(':')[0])});
+        showProperties();
+      }
+    }
     const style = {action: 'style', id: item.id, box: item.box};
+    const appearancePatch = appearance.collect(item, values);
+    if (Object.keys(appearancePatch).length) {
+      style.appearance = appearancePatch;
+      item.appearance = {...item.appearance, ...appearancePatch};
+    }
     if (values.has('fill') && values.get('fill') !== (item.fill || colors[item.kind] || '#ffffff')) style.fill = item.fill = values.get('fill');
     if (values.has('stroke') && values.get('stroke') !== (item.stroke || '#426387')) style.stroke = item.stroke = values.get('stroke');
-    if (style.fill || style.stroke) record(style);
+    if (style.fill || style.stroke || style.appearance) record(style);
     if (values.has('width') && values.has('height')) {
       const box = ['x', 'y', 'width', 'height'].map(key => Number(values.get(key)));
       if (box[2] >= 12 && box[3] >= 12 && box.some((value, index) => value !== item.box[index])) {
@@ -808,7 +1118,7 @@
     render();
   });
 
-  get('[data-ak-lane]').addEventListener('click', () => {
+  get('[data-ak-tool=lane]').addEventListener('click', () => {
     if (sending) return;
     const item = current();
     const pool = item ? poolFor(item) || canvas.bands.find(band => band.kind === 'pool' && band.owner === item.owner)
@@ -871,6 +1181,26 @@
 
   get('[data-ak-copy]').addEventListener('click', copy);
   get('[data-ak-paste]').addEventListener('click', paste);
+  get('[data-ak-undo]').addEventListener('click', () => travelHistory(false));
+  get('[data-ak-redo]').addEventListener('click', () => travelHistory(true));
+  get('[data-ak-copy-style]').addEventListener('click', () => {
+    const item = current();
+    if (!item) return;
+    styleClipboard = {stroke: item.stroke || '#426387'};
+    if (item.box && item.kind !== 'group') styleClipboard.fill = item.fill || colors[item.kind] || '#ffffff';
+    get('[data-ak-paste-style]').disabled = false;
+  });
+  get('[data-ak-paste-style]').addEventListener('click', () => {
+    const item = current();
+    if (!item || !styleClipboard || sending) return;
+    const style = {stroke: styleClipboard.stroke};
+    if (item.box && item.kind !== 'group' && styleClipboard.fill) style.fill = styleClipboard.fill;
+    if (Object.entries(style).every(([key, value]) => item[key] === value)) return;
+    Object.assign(item, style);
+    record({action: 'style', id: item.id, box: item.box, ...style});
+    showProperties();
+    render();
+  });
   root.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !event.target.closest('[role="dialog"]')) {
       setTool('select');
@@ -880,13 +1210,19 @@
       return;
     }
     if (!(event.ctrlKey || event.metaKey) || event.target.closest('input, textarea, select')) return;
-    const action = {c: copy, v: paste}[event.key.toLowerCase()];
+    const action = {c: copy, v: paste, z: () => travelHistory(event.shiftKey), y: () => travelHistory(true)}[event.key.toLowerCase()];
     if (action && root.isConnected) {
       event.preventDefault();
       action();
     }
   });
-  form.addEventListener('input', () => { dirty = true; });
+  form.addEventListener('input', () => { metadataDirty = dirty = true; });
+  get('#ak-impor-form')?.addEventListener('submit', event => {
+    if (!dirty) return;
+    event.preventDefault();
+    ui.hide('ak-impor');
+    notice('Simpan perubahan kanvas sebelum membuka file BPM lain.', true);
+  });
   window.addEventListener('beforeunload', event => {
     if (root.isConnected && dirty) {
       event.preventDefault();

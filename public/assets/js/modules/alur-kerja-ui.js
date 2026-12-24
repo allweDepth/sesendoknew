@@ -36,6 +36,14 @@
       opened.add(modal);
     }, {signal: lifetime.signal});
 
+    for (const modal of modals.values()) {
+      const picker = modal.querySelector('[data-ak-import-file]');
+      picker?.addEventListener('change', () => {
+        const name = picker.form.elements.nama;
+        if (!name.value && picker.files.length) name.value = picker.files[0].name.replace(/\.bpm$/i, '').slice(0, 180);
+      }, {signal: lifetime.signal});
+    }
+
     root.addEventListener('submit', async event => {
       const form = event.target.closest('[data-ak-delete-workflow]');
       if (!form) return;

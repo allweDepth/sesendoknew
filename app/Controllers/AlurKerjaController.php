@@ -92,7 +92,7 @@ final class AlurKerjaController extends Controller
         return;
       }
       $view = $_POST['canvas'] ?? '';
-      if (is_string($view) && preg_match('/^\d{1,2}:\d{1,3}$/D', $view)) $target .= '&diagram='.rawurlencode($view);
+      if (is_string($view) && preg_match('/^\d{1,3}:\d{1,3}$/D', $view)) $target .= '&diagram='.rawurlencode($view);
       $this->finish('success', $replace ? 'Berkas BPM diperbarui.' : 'Alur kerja disimpan.', $target);
     } catch (InvalidArgumentException | JsonException $e) {
       $this->finish('error', $e instanceof JsonException ? 'Perubahan diagram tidak valid.' : $e->getMessage(),

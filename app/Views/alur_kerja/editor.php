@@ -6,14 +6,16 @@ $requestedCanvas = is_string($_GET['diagram'] ?? null) ? $_GET['diagram'] : '';
 $canvasIndex = array_search($requestedCanvas, array_column($canvases, 'key'), true);
 $initialCanvas = $canvases[$canvasIndex === false ? 0 : $canvasIndex];
 $activeCanvas = $initialCanvas['key'];
+$showGallery = ($_GET['view'] ?? '') === 'grid' || (count($canvases) > 32 && $canvasIndex === false && !isset($_GET['view']));
 $toolButton = static function (string $tool, string $label, string $asset, bool $active = false) use ($escape): void {
   ?><button type="button" class="ak-tool" data-ak-tool="<?= $tool ?>" title="<?= $escape($label) ?>" aria-label="<?= $escape($label) ?>" aria-pressed="<?= $active ? 'true' : 'false' ?>">
-    <img src="<?= asset_url('/assets/img/alur-kerja/'.$asset.'.svg') ?>" alt="" width="25" height="25" draggable="false">
+    <?php if (str_starts_with($asset, 'icon:')): ?><i class="<?= $escape(substr($asset, 5)) ?> icon" aria-hidden="true"></i>
+    <?php else: ?><img src="<?= asset_url('/assets/img/alur-kerja/'.$asset.'.svg') ?>" alt="" width="25" height="25" draggable="false"><?php endif; ?>
   </button><?php
 };
 ?>
 <link rel="stylesheet" href="<?= asset_url('/assets/css/alur-kerja.css') ?>">
-<section class="ak-editor" data-workflow-editor aria-labelledby="ak-editor-title" data-canvas="<?= $escape($activeCanvas) ?>"
+<section class="ak-editor" data-workflow-editor aria-labelledby="ak-editor-title" data-canvas="<?= $escape($activeCanvas) ?>" data-ak-view="<?= $showGallery ? 'grid' : 'diagram' ?>"
   data-ak-worker="<?= asset_url('/assets/js/modules/alur-kerja-simulation-worker.js') ?>">
   <header class="ak-editor-heading">
     <div class="ak-doc-title">
@@ -22,20 +24,29 @@ $toolButton = static function (string $tool, string $label, string $asset, bool 
     </div>
     <div class="ak-actions">
       <div class="ui small basic icon buttons" aria-label="Aksi berkas">
+        <?php if ($canManage): ?><button class="ui button" type="button" title="Buka dan Impor File BPM" aria-label="Buka dan Impor File BPM" data-ak-open-modal="ak-impor" aria-haspopup="dialog"><i class="folder open outline icon" aria-hidden="true"></i></button><?php endif; ?>
+        <?php if ($canEdit): ?><button class="ui button" type="button" title="Ganti Berkas BPM" aria-label="Ganti Berkas BPM" data-ak-open-modal="ak-desktop" aria-haspopup="dialog"><i class="upload icon" aria-hidden="true"></i></button><?php endif; ?>
         <?php if ($canEdit): ?><button class="ui button" type="button" title="Informasi Alur Kerja" aria-label="Informasi Alur Kerja" data-ak-open-modal="ak-info" aria-haspopup="dialog"><i class="info circle icon" aria-hidden="true"></i></button><?php endif; ?>
         <a class="ui button" href="<?= $base ?>/ekspor?id=<?= $id ?>" data-ak-export title="Ekspor .bpm" aria-label="Ekspor .bpm"><i class="download icon" aria-hidden="true"></i></a>
         <a class="ui green button" href="<?= $base ?>/ekspor?id=<?= $id ?>&amp;format=xlsx" data-ak-export title="Ekspor Excel (.xlsx)" aria-label="Ekspor Excel (.xlsx)"><i class="file excel outline icon" aria-hidden="true"></i></a>
         <button class="ui button" type="button" title="Ekspor SVG" aria-label="Ekspor SVG" data-ak-vector="svg"><i class="bezier curve icon" aria-hidden="true"></i></button>
         <button class="ui button" type="button" title="Ekspor PNG" aria-label="Ekspor PNG" data-ak-vector="png"><i class="file image outline icon" aria-hidden="true"></i></button>
       </div>
-      <button class="ui small basic button" type="button" data-ak-open-modal="ak-desktop" aria-haspopup="dialog">CERMatrixLab</button>
+      <?php if (!$canEdit): ?><button class="ui small basic button" type="button" data-ak-open-modal="ak-desktop" aria-haspopup="dialog">CERMatrixLab</button><?php endif; ?>
       <?php if ($canEdit): ?>
       <button class="ui small primary button" type="submit" form="ak-save"><i class="save outline icon" aria-hidden="true"></i>Simpan</button>
       <?php elseif ($canManage): ?>
-      <a class="ui small primary button" href="<?= $base ?>?id=<?= $id ?>"><i class="edit outline icon" aria-hidden="true"></i>Edit</a>
+      <a class="ui small primary button" data-ak-edit-link href="<?= $base ?>?id=<?= $id ?>&amp;diagram=<?= rawurlencode($activeCanvas) ?>"><i class="edit outline icon" aria-hidden="true"></i>Edit</a>
       <?php endif; ?>
     </div>
   </header>
+  <?php if ($canManage):
+    $token = $escape($_SESSION['csrf_token']);
+    $action = 'impor';
+    $label = 'Buka dan Impor File BPM';
+    $import = true;
+    require __DIR__.'/file_modal.php';
+  endif; ?>
   <?php if ($canEdit): ?>
   <div class="ui small modal" data-ak-modal id="ak-info" role="dialog" aria-modal="true" aria-labelledby="ak-info-title">
     <div class="header" id="ak-info-title">Informasi Alur Kerja</div>
@@ -55,7 +66,7 @@ $toolButton = static function (string $tool, string $label, string $asset, bool 
   </div>
   <?php elseif ($row['deskripsi'] !== ''): ?><p class="ak-description"><?= $escape($row['deskripsi']) ?></p><?php endif; ?>
   <div class="ui small modal" data-ak-modal id="ak-desktop" role="dialog" aria-modal="true" aria-labelledby="ak-desktop-title">
-    <div class="header" id="ak-desktop-title">Buka di CERMatrixLab</div>
+    <div class="header" id="ak-desktop-title"><?= $canEdit ? 'Ganti Berkas BPM' : 'Buka di CERMatrixLab' ?></div>
     <div class="content">
       <p>Unduh versi tersimpan, kemudian pilih <strong>Schedule → Process Flow → Open BPM</strong> di CERMatrixLab.</p>
       <a class="ui small basic blue button" data-ak-export href="<?= $base ?>/ekspor?id=<?= $id ?>"><i class="download icon" aria-hidden="true"></i>Unduh .bpm</a>
@@ -94,15 +105,24 @@ $toolButton = static function (string $tool, string $label, string $asset, bool 
           </div>
         </div>
       </div>
+      <div class="ui mini basic icon buttons" aria-label="Navigasi diagram">
+        <button type="button" class="ui button" data-ak-back title="Diagram Sebelumnya" aria-label="Diagram Sebelumnya" disabled><i class="arrow left icon" aria-hidden="true"></i></button>
+        <button type="button" class="ui button" data-ak-gallery-toggle title="Galeri Diagram" aria-label="Galeri Diagram" aria-controls="ak-gallery" aria-pressed="false"><i class="th large icon" aria-hidden="true"></i></button>
+        <button type="button" class="ui button" data-ak-link-map title="Tautan Antardiagram" aria-label="Tautan Antardiagram" aria-controls="ak-gallery" aria-pressed="false"><i class="sitemap icon" aria-hidden="true"></i></button>
+      </div>
       <?php if ($canEdit): ?>
       <div class="ui mini basic icon buttons" aria-label="Penyuntingan">
+        <button type="button" class="ui button" data-ak-undo title="Urungkan" aria-label="Urungkan" disabled><i class="undo icon" aria-hidden="true"></i></button>
+        <button type="button" class="ui button" data-ak-redo title="Ulangi" aria-label="Ulangi" disabled><i class="redo icon" aria-hidden="true"></i></button>
         <button type="button" class="ui button" data-ak-copy title="Salin Elemen" aria-label="Salin Elemen"><i class="copy outline icon" aria-hidden="true"></i></button>
         <button type="button" class="ui button" data-ak-paste title="Tempel Elemen" aria-label="Tempel Elemen"><i class="paste icon" aria-hidden="true"></i></button>
+        <button type="button" class="ui button" data-ak-copy-style title="Salin Gaya Warna" aria-label="Salin Gaya Warna"><i class="paint brush icon" aria-hidden="true"></i></button>
+        <button type="button" class="ui button" data-ak-paste-style title="Tempel Gaya Warna" aria-label="Tempel Gaya Warna" disabled><i class="fill drip icon" aria-hidden="true"></i></button>
       </div>
       <?php endif; ?>
       <div class="ui mini basic icon buttons" aria-label="Tampilan dan validasi">
         <button type="button" class="ui button" data-ak-validate title="Periksa Alur" aria-label="Periksa Alur"><i class="check circle outline icon" aria-hidden="true"></i></button>
-        <button type="button" class="ui button" data-ak-grid title="Kisi" aria-label="Kisi" aria-pressed="false"><i class="th icon" aria-hidden="true"></i></button>
+        <button type="button" class="ui button" data-ak-grid title="Kisi Kanvas" aria-label="Kisi Kanvas" aria-pressed="false"><i class="grid layout icon" aria-hidden="true"></i></button>
         <?php if ($canEdit): ?><button type="button" class="ui button active" data-ak-snap title="Snap" aria-label="Snap" aria-pressed="true"><i class="magnet icon" aria-hidden="true"></i></button><?php endif; ?>
       </div>
       <button type="button" class="ui mini basic labeled icon button" data-ak-open-simulation aria-controls="ak-simulation-panel" aria-pressed="false">
@@ -114,6 +134,23 @@ $toolButton = static function (string $tool, string $label, string $asset, bool 
         <button type="button" class="ui button" data-ak-zoom="in" title="Perbesar" aria-label="Perbesar"><i class="plus icon" aria-hidden="true"></i></button>
       </div>
     </div>
+    <section id="ak-gallery" class="ak-gallery" aria-labelledby="ak-gallery-heading" hidden>
+      <header class="ak-gallery-heading">
+        <div><h2 class="ui small header" id="ak-gallery-heading">Galeri Diagram</h2><p data-ak-gallery-status role="status"></p></div>
+        <div class="ui small icon input"><input type="search" data-ak-gallery-search aria-label="Cari diagram, level, atau lajur" placeholder="Cari diagram, level, atau lajur"><i class="search icon" aria-hidden="true"></i></div>
+        <div class="ak-gallery-filters" aria-label="Pengaturan galeri">
+          <div class="ui small selection dropdown" data-ak-gallery-group aria-label="Kelompokkan diagram">
+            <input type="hidden" value="level"><i class="dropdown icon" aria-hidden="true"></i><div class="text">Level</div>
+            <div class="menu"><div class="item" data-value="level">Level</div><div class="item" data-value="file">Berkas</div><div class="item" data-value="type">Jenis</div><div class="item" data-value="links">Tautan</div></div>
+          </div>
+          <div class="ui small selection dropdown" data-ak-gallery-sort aria-label="Urutkan diagram">
+            <input type="hidden" value="file"><i class="dropdown icon" aria-hidden="true"></i><div class="text">Urutan File</div>
+            <div class="menu"><div class="item" data-value="file">Urutan File</div><div class="item" data-value="name">Nama</div><div class="item" data-value="type">Jenis</div></div>
+          </div>
+        </div>
+      </header>
+      <div class="ak-gallery-results" data-ak-gallery-results></div>
+    </section>
     <div class="ak-workspace<?= $canEdit ? ' editable' : '' ?>">
       <?php if ($canEdit): ?>
       <aside class="ak-palette" aria-label="Palet BPMN">
@@ -122,10 +159,12 @@ $toolButton = static function (string $tool, string $label, string $asset, bool 
           <h3>BPMN</h3>
           <div class="ak-palette-grid">
           <?php foreach ([
-            'start' => ['Mulai', 'shape_start'], 'event' => ['Event Antara', 'shape_intermediate'], 'end' => ['Selesai', 'shape_end'],
             'task' => ['Aktivitas', 'shape_activity'], 'user' => ['Tugas Pengguna', 'shape_userTask'], 'service' => ['Tugas Layanan', 'shape_serviceTask'],
-            'exclusive' => ['Gateway Eksklusif', 'shape_exclusive'], 'parallel' => ['Gateway Paralel', 'shape_parallel'],
-            'inclusive' => ['Gateway Inklusif', 'shape_inclusive'],
+            'subprocess' => ['Subproses', 'icon:plus square outline'], 'start' => ['Mulai', 'shape_start'], 'event' => ['Event Antara', 'shape_intermediate'],
+            'end' => ['Selesai', 'shape_end'], 'exclusive' => ['Gateway Eksklusif', 'shape_exclusive'], 'parallel' => ['Gateway Paralel', 'shape_parallel'],
+            'inclusive' => ['Gateway Inklusif', 'shape_inclusive'], 'pool' => ['Tambah Pool', 'icon:window maximize outline'], 'lane' => ['Tambah Lajur', 'shape_lane'],
+            'group' => ['Grup', 'icon:object group outline'], 'phase' => ['Fase', 'icon:columns'], 'dataObject' => ['Objek Data', 'icon:file alternate outline'],
+            'dataStore' => ['Penyimpanan Data', 'icon:database'], 'annotation' => ['Anotasi', 'icon:sticky note outline'],
           ] as $tool => [$label, $asset]) $toolButton($tool, $label, $asset); ?>
           </div>
         </section>
@@ -133,16 +172,15 @@ $toolButton = static function (string $tool, string $label, string $asset, bool 
           <h3>Konektor</h3>
           <div class="ak-palette-grid">
             <?php $toolButton('connect', 'Alur Urutan', 'connector_sequence'); ?>
-            <?php $toolButton('message', 'Alur Pesan', 'connector_message'); ?>
             <?php $toolButton('association', 'Asosiasi', 'connector_association'); ?>
+            <?php $toolButton('message', 'Alur Pesan', 'connector_message'); ?>
+            <?php $toolButton('dependency', 'Dependensi Visual', 'icon:share square outline'); ?>
+            <?php $toolButton('diagram', 'Konektor Diagram', 'icon:random'); ?>
+            <?php $toolButton('dataInput', 'Asosiasi Data Masuk', 'icon:sign in alternate'); ?>
+            <?php $toolButton('dataOutput', 'Asosiasi Data Keluar', 'icon:sign out alternate'); ?>
           </div>
         </section>
-        <section aria-label="Swimlane">
-          <h3>Swimlane</h3>
-          <div class="ak-palette-grid">
-            <button type="button" class="ak-tool" data-ak-lane title="Tambah Lajur" aria-label="Tambah Lajur"><img src="<?= asset_url('/assets/img/alur-kerja/shape_lane.svg') ?>" width="25" height="25" alt=""></button>
-          </div>
-        </section>
+
       </aside>
       <?php endif; ?>
       <div class="ak-stage">
@@ -161,32 +199,71 @@ $toolButton = static function (string $tool, string $label, string $asset, bool 
         <h3>Properti</h3>
         <p class="ak-empty-properties" data-ak-no-selection>Pilih elemen atau konektor.</p>
         <form class="ui small form" data-ak-properties hidden>
-          <p class="ak-selection-kind" data-ak-kind></p>
-          <details open>
-            <summary>Teks</summary>
-            <div class="field"><label for="ak-element-name">Nama</label><input id="ak-element-name" name="name" maxlength="250" <?= $canEdit ? '' : 'readonly' ?>></div>
-            <div class="field" data-ak-field="docs"><label for="ak-element-docs">Dokumentasi</label><textarea id="ak-element-docs" name="docs" maxlength="8000" rows="3" <?= $canEdit ? '' : 'readonly' ?>></textarea></div>
-            <div class="field" data-ak-field="condition"><label for="ak-element-condition">Kondisi</label><textarea id="ak-element-condition" name="condition" maxlength="4000" rows="2" <?= $canEdit ? '' : 'readonly' ?>></textarea></div>
-          </details>
+          <div class="ak-inspector-selection"><i class="sitemap icon" aria-hidden="true"></i><div><strong data-ak-selection-title></strong><span data-ak-kind></span></div></div>
+          <nav class="ui tiny three item secondary menu ak-property-tabs" aria-label="Pengaturan elemen">
+            <button type="button" class="active item" data-ak-property-tab="text" aria-pressed="true">Teks</button>
+            <?php if ($canEdit): ?><button type="button" class="item" data-ak-property-tab="style" aria-pressed="false">Gaya</button><?php endif; ?>
+            <button type="button" class="item" data-ak-property-tab="arrange" aria-pressed="false">Atur</button>
+          </nav>
+          <section data-ak-property-panel="text">
+          <button type="button" class="ui small basic fluid button ak-linked-diagram" data-ak-linked-diagram hidden></button>
+          <?php if ($canEdit && count(array_filter($canvases, static fn ($diagram) => !$diagram['sub'])) > 1): ?>
+          <div class="field" data-ak-field="subflow" hidden>
+            <label for="ak-subflow">Diagram Tujuan</label>
+            <select id="ak-subflow" class="ui fluid search dropdown" name="subflow">
+              <option value="">Pilih diagram tujuan</option>
+              <?php foreach ($canvases as $diagram): if ($diagram['sub']) continue; ?>
+              <option value="<?= $escape($diagram['key']) ?>"><?= $escape($diagram['title']) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <?php endif; ?>
+          <div class="field"><label for="ak-element-name">Nama atau label</label><textarea id="ak-element-name" name="name" rows="2" maxlength="250" <?= $canEdit ? '' : 'readonly' ?>></textarea></div>
+          <div class="field" data-ak-field="docs"><label for="ak-element-docs">Dokumentasi</label><textarea id="ak-element-docs" name="docs" maxlength="8000" rows="5" <?= $canEdit ? '' : 'readonly' ?>></textarea></div>
           <?php if ($canEdit): ?>
-          <details open>
-            <summary>Gaya</summary>
-            <div class="two fields">
-              <div class="field" data-ak-field="fill"><label for="ak-fill">Isi</label><input id="ak-fill" type="color" name="fill"></div>
-              <div class="field" data-ak-field="stroke"><label for="ak-stroke">Garis</label><input id="ak-stroke" type="color" name="stroke"></div>
+          <div class="field" data-ak-field="taskType" hidden>
+            <label for="ak-task-kind">Tipe aktivitas</label>
+            <select id="ak-task-kind" name="taskKind" class="ui fluid dropdown">
+              <option value="task">Aktivitas umum</option><option value="user">Pengguna</option><option value="service">Layanan</option>
+              <option value="manual">Manual</option><option value="script">Skrip</option><option value="send">Kirim</option>
+              <option value="receive">Terima</option><option value="rule">Aturan bisnis</option>
+            </select>
+          </div>
+          <div class="field" data-ak-field="sequenceMode" hidden>
+            <label for="ak-sequence-mode">Tipe alur urutan</label>
+            <select id="ak-sequence-mode" name="sequenceMode" class="ui fluid dropdown">
+              <option value="normal">Normal</option><option value="conditional">Bersyarat</option><option value="default">Bawaan</option>
+            </select>
+          </div>
+          <?php endif; ?>
+          <div class="field" data-ak-field="condition"><label for="ak-element-condition">Kondisi alur</label><textarea id="ak-element-condition" name="condition" maxlength="4000" rows="3" <?= $canEdit ? '' : 'readonly' ?>></textarea></div>
+          </section>
+          <?php if ($canEdit): ?>
+          <section data-ak-property-panel="style" hidden>
+            <div class="ak-style-preview"><svg viewBox="0 0 240 78" data-ak-style-preview aria-hidden="true"></svg></div>
+            <div class="ak-style-presets" data-ak-field="presets" aria-label="Prasetel warna">
+              <?php foreach (['#ffffff'=>'Netral','#e5f1ff'=>'Biru','#dff4ed'=>'Hijau','#fff2d6'=>'Kuning','#fbe6eb'=>'Merah','#eee8fd'=>'Ungu'] as $color => $label): ?>
+              <button type="button" data-ak-style-preset="<?= $color ?>" style="--preset:<?= $color ?>" title="<?= $label ?>" aria-label="Prasetel <?= $label ?>"></button>
+              <?php endforeach; ?>
             </div>
-          </details>
-          <details data-ak-field="box" open>
-            <summary>Atur</summary>
-            <div class="two fields">
-              <div class="field"><label for="ak-x">X</label><input id="ak-x" type="number" name="x" min="-99000" max="99000" step="any"></div>
-              <div class="field"><label for="ak-y">Y</label><input id="ak-y" type="number" name="y" min="-99000" max="99000" step="any"></div>
-            </div>
-            <div class="two fields">
-              <div class="field"><label for="ak-width">Lebar</label><input id="ak-width" type="number" name="width" min="12" max="100000" step="any"></div>
-              <div class="field"><label for="ak-height">Tinggi</label><input id="ak-height" type="number" name="height" min="12" max="100000" step="any"></div>
-            </div>
-          </details>
+            <?php require __DIR__.'/appearance.php'; ?>
+          </section>
+          <?php endif; ?>
+          <section data-ak-property-panel="arrange" hidden>
+            <fieldset class="ak-inspector-section" data-ak-field="box">
+              <legend>Posisi dan ukuran</legend>
+              <div class="ak-property-grid">
+                <?php foreach (['x'=>'X','y'=>'Y','width'=>'Lebar','height'=>'Tinggi'] as $key => $label): ?>
+                <div class="field"><label for="ak-<?= $key ?>"><?= $label ?></label><input id="ak-<?= $key ?>" type="number" name="<?= $key ?>" min="<?= in_array($key, ['width','height']) ? '12' : '-100000' ?>" max="100000" step="any" <?= $canEdit ? '' : 'readonly' ?>></div>
+                <?php endforeach; ?>
+              </div>
+            </fieldset>
+            <fieldset class="ak-inspector-section" data-ak-field="connections">
+              <legend>Hubungan</legend>
+              <div class="ui list ak-property-connections" data-ak-connections></div>
+            </fieldset>
+          </section>
+          <?php if ($canEdit): ?>
           <div class="ak-inspector-actions">
             <button type="submit" class="ui small primary button">Terapkan</button>
             <button type="button" class="ui small basic red icon button" data-ak-delete title="Hapus Elemen" aria-label="Hapus Elemen"><i class="trash icon" aria-hidden="true"></i></button>
@@ -200,5 +277,7 @@ $toolButton = static function (string $tool, string $label, string $asset, bool 
   <script type="application/json" data-ak-data><?= json_encode($canvases, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) ?></script>
 </section>
 <script src="<?= asset_url('/assets/js/modules/alur-kerja-ui.js') ?>"></script>
+<script src="<?= asset_url('/assets/js/modules/alur-kerja-gallery.js') ?>"></script>
 <script src="<?= asset_url('/assets/js/modules/alur-kerja-simulation.js') ?>"></script>
+<script src="<?= asset_url('/assets/js/modules/alur-kerja-appearance.js') ?>"></script>
 <script src="<?= asset_url('/assets/js/modules/alur-kerja.js') ?>"></script>

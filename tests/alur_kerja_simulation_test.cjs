@@ -67,4 +67,19 @@ assert.equal(shift.cycle, 27);
 assert.equal(shift.activities[0].wait, 5);
 assert.equal(shift.activities[0].work, 12);
 
-console.log('Alur Kerja simulation passed: queue, calendar, parallel join, weights and reproducible trace.');
+const linked = model([
+  node('start', 'start'),
+  {...node('call', 'subprocess'), subTarget: 'child', targetCanvas: '161:0'},
+  node('end', 'end'),
+], [['start', 'call'], ['call', 'end']]);
+linked.push({
+  key: '161:0', owners: [{id: 'child'}],
+  nodes: [node('child-start', 'start'), node('child-task', 'task'), node('child-end', 'end')]
+    .map(item => ({...item, owner: 'child'})),
+  edges: [edge('child-start', 'child-task'), edge('child-task', 'child-end')],
+});
+const called = simulate(linked, {cases: 1, trace: true});
+assert.equal(called.completed, 1);
+assert.ok(called.trace.some(step => step.canvas === '161:0' && step.id === 'child-task'));
+
+console.log('Alur Kerja simulation passed: queue, calendar, parallel join, weights, reproducible trace and linked subprocess.');

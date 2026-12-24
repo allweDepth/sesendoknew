@@ -90,6 +90,7 @@ function mapList(map, key, item) {
 function createGraph(canvases, current, scenario) {
   const elements = new Map(Object.entries(scenario.elements || {}));
   const graphs = new Map();
+  const graphsByCanvas = new Map();
   const allNodes = new Map();
   const bucket = canvas => canvas.key.split(':')[0];
   for (const canvas of canvases) {
@@ -115,11 +116,11 @@ function createGraph(canvases, current, scenario) {
         mapList(graph.outgoing, raw.from, edge);
       }
       graphs.set(bucket(canvas) + '/' + reference(owner.id), graph);
+      mapList(graphsByCanvas, canvas.key, {id: reference(owner.id), graph});
     }
   }
 
   for (const canvas of canvases) {
-    if (bucket(canvas) !== current.split(':')[0]) continue;
     for (const edge of canvas.edges) {
       if (edge.kind !== 'MessageFlow') continue;
       const source = allNodes.get(bucket(canvas) + '/' + reference(edge.from));
@@ -132,7 +133,11 @@ function createGraph(canvases, current, scenario) {
     for (const node of canvas.nodes) {
       if (!node.subTarget) continue;
       const source = allNodes.get(bucket(canvas) + '/' + reference(node.id));
-      const child = graphs.get(bucket(canvas) + '/' + reference(node.subTarget));
+      const candidates = graphsByCanvas.get(node.targetCanvas) ?? [];
+      const child = node.targetCanvas
+        ? candidates.find(item => item.id === reference(node.subTarget))?.graph
+          ?? (candidates.length === 1 ? candidates[0].graph : null)
+        : graphs.get(bucket(canvas) + '/' + reference(node.subTarget));
       if (source && child) source.child = child;
     }
   }
