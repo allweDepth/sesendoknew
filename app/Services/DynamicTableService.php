@@ -11,6 +11,7 @@ require_once __DIR__ . '/ProcurementDocumentService.php';
 require_once __DIR__ . '/ProcurementContractTypeService.php';
 require_once __DIR__ . '/AsnHistoryService.php';
 require_once __DIR__ . '/OpdMenuAccess.php';
+require_once __DIR__ . '/RegionalLeadershipService.php';
 
 /**
  * ============================================================
@@ -750,19 +751,38 @@ AUDIT TRAIL (TIDAK DIUBAH)
     if (in_array($table, ['iku_opd_neo', 'pohon_kinerja_neo', 'perjanjian_kinerja_neo'], true)) {
       $effectiveDate = (string)($data['tanggal_dokumen'] ?? $data['tanggal_penetapan'] ?? date('Y-m-d'));
       if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $effectiveDate)) $effectiveDate = date('Y-m-d');
+      if ($table === 'perjanjian_kinerja_neo' && (int)substr($effectiveDate, 0, 4) !== (int)$scope[2]) {
+        throw new FieldValidationException('tanggal_dokumen','Tanggal dokumen harus berada pada tahun anggaran aktif.');
+      }
       $structure = function (?int $id, bool $parent = false) use ($scope, $effectiveDate): ?array {
         $params = [$scope[0], $scope[2], $effectiveDate, $effectiveDate];
-        $sql = "SELECT s.id,s.pegawai_id,s.nama_jabatan,s.parent_id,s.parent_kd_opd FROM struktur_jabatan_opd_neo s WHERE s.kd_wilayah=? AND s.tahun=? AND s.is_deleted=0 AND s.status_jabatan='AKTIF' AND s.berlaku_mulai<=? AND (s.berlaku_sampai IS NULL OR s.berlaku_sampai>=?)";
+        $sql = "SELECT s.id,s.pegawai_id,s.nama_jabatan,s.parent_id,s.parent_kd_opd
+                FROM struktur_jabatan_opd_neo s
+                JOIN db_asn_pemda_neo a ON a.id=s.pegawai_id
+                  AND a.kd_wilayah COLLATE utf8mb4_general_ci=s.kd_wilayah COLLATE utf8mb4_general_ci
+                  AND a.is_deleted=0 AND a.disable=0 AND COALESCE(a.aktif,1)=1
+                WHERE s.kd_wilayah=? AND s.tahun=? AND s.is_deleted=0 AND s.status_jabatan='AKTIF'
+                  AND s.berlaku_mulai<=? AND (s.berlaku_sampai IS NULL OR s.berlaku_sampai>=?)";
         if ($id) { $sql .= ' AND s.id=? AND s.kd_opd=?'; $params[] = $id; $params[] = $scope[1]; }
         else {
           $sql .= ' AND s.kd_opd=?'; $params[] = $scope[1];
-          $sql .= $parent ? ' AND s.parent_id IS NOT NULL' : " ORDER BY (s.parent_id IS NULL) DESC,(LOWER(s.nama_jabatan) REGEXP 'kepala|direktur|camat|sekretaris daerah') DESC,s.urutan,s.id LIMIT 1";
+          $sql .= $parent ? ' AND s.parent_id IS NOT NULL' : " ORDER BY (LOWER(s.nama_jabatan) REGEXP 'kepala|direktur') DESC,(s.parent_id IS NULL) DESC,s.urutan,s.id LIMIT 1";
         }
         $row = $this->db->query($sql . ($id ? ' LIMIT 1' : ($parent ? ' ORDER BY s.urutan,s.id LIMIT 1' : '')), $params)->fetch();
         if (!$row) return null;
         if ($parent && !$id && !empty($row['parent_id'])) {
           $parentOpd = $row['parent_kd_opd'] ?: $scope[1];
-          return $this->db->query("SELECT id,pegawai_id,nama_jabatan,parent_id,parent_kd_opd FROM struktur_jabatan_opd_neo WHERE id=? AND kd_wilayah=? AND kd_opd=? AND tahun=? AND is_deleted=0 AND status_jabatan='AKTIF' AND berlaku_mulai<=? AND (berlaku_sampai IS NULL OR berlaku_sampai>=?) LIMIT 1", [(int)$row['parent_id'], $scope[0], $parentOpd, $scope[2], $effectiveDate, $effectiveDate])->fetch() ?: null;
+          return $this->db->query(
+            "SELECT s.id,s.pegawai_id,s.nama_jabatan,s.parent_id,s.parent_kd_opd
+             FROM struktur_jabatan_opd_neo s
+             JOIN db_asn_pemda_neo a ON a.id=s.pegawai_id
+               AND a.kd_wilayah COLLATE utf8mb4_general_ci=s.kd_wilayah COLLATE utf8mb4_general_ci
+               AND a.is_deleted=0 AND a.disable=0 AND COALESCE(a.aktif,1)=1
+             WHERE s.id=? AND s.kd_wilayah=? AND s.kd_opd=? AND s.tahun=? AND s.is_deleted=0
+               AND s.status_jabatan='AKTIF' AND s.berlaku_mulai<=?
+               AND (s.berlaku_sampai IS NULL OR s.berlaku_sampai>=?) LIMIT 1",
+            [(int)$row['parent_id'], $scope[0], $parentOpd, $scope[2], $effectiveDate, $effectiveDate]
+          )->fetch() ?: null;
         }
         return $row;
       };
@@ -772,13 +792,64 @@ AUDIT TRAIL (TIDAK DIUBAH)
         $data['penanggung_jawab_struktur_id'] = (int)$s['id'];
         $data['penanggung_jawab_pegawai_id'] = (int)$s['pegawai_id'];
       } else {
-        $first = $structure(!empty($data['pihak_pertama_struktur_id']) ? (int)$data['pihak_pertama_struktur_id'] : null);
-        if (!$first) throw new FieldValidationException('pihak_pertama_struktur_id','Struktur aktif pihak pertama belum tersedia pada tanggal dokumen. Lengkapi Struktur Organisasi terlebih dahulu.');
-        $parentOpd = $first['parent_kd_opd'] ?: $scope[1];
-        $second = !empty($first['parent_id']) ? $this->db->query("SELECT id,pegawai_id,nama_jabatan,parent_id,parent_kd_opd FROM struktur_jabatan_opd_neo WHERE id=? AND kd_wilayah=? AND kd_opd=? AND tahun=? AND is_deleted=0 AND status_jabatan='AKTIF' AND berlaku_mulai<=? AND (berlaku_sampai IS NULL OR berlaku_sampai>=?) LIMIT 1", [(int)$first['parent_id'], $scope[0], $parentOpd, $scope[2], $effectiveDate, $effectiveDate])->fetch() : null;
-        if (!$second) throw new FieldValidationException('pihak_pertama_struktur_id','Atasan aktif pihak kedua belum tersedia pada struktur organisasi. Lengkapi atasan pada Struktur Organisasi terlebih dahulu.');
+        $firstId=(int)($data['pihak_pertama_struktur_id']??0);
+        if(!$firstId&&!empty($this->user['pegawai_id'])){
+          $current=$this->db->query(
+            "SELECT s.id FROM struktur_jabatan_opd_neo s
+             JOIN db_asn_pemda_neo a ON a.id=s.pegawai_id
+               AND a.kd_wilayah COLLATE utf8mb4_general_ci=s.kd_wilayah COLLATE utf8mb4_general_ci
+               AND a.is_deleted=0 AND a.disable=0 AND COALESCE(a.aktif,1)=1
+             WHERE s.pegawai_id=? AND s.kd_wilayah=? AND s.kd_opd=? AND s.tahun=? AND s.is_deleted=0
+               AND s.status_jabatan='AKTIF' AND s.berlaku_mulai<=?
+               AND (s.berlaku_sampai IS NULL OR s.berlaku_sampai>=?)
+             ORDER BY s.berlaku_mulai DESC,s.urutan,s.id LIMIT 1",
+            [(int)$this->user['pegawai_id'],$scope[0],$scope[1],$scope[2],$effectiveDate,$effectiveDate]
+          )->fetch();
+          $firstId=(int)($current['id']??0);
+        }
+        $first = $structure($firstId?:null);
+        if (!$first) throw new FieldValidationException('pihak_pertama_struktur_id','Pihak pertama belum memiliki struktur jabatan dan ASN aktif pada tanggal dokumen.');
+        $region = $this->db->query('SELECT uraian FROM wilayah_neo WHERE kode=? AND is_deleted=0 LIMIT 1', [$scope[0]])->fetch();
+        $regionalTitles = RegionalLeadershipService::titles((string)$scope[0],(string)($region['uraian']??$scope[0]));
+        $second=null;
+        $secondOfficial=null;
+        $secondStructureId=(int)($data['pihak_kedua_struktur_id']??0);
+        $secondOfficialId=(int)($data['pihak_kedua_pimpinan_id']??0);
+        if($secondOfficialId){
+          $selected=$this->db->query('SELECT * FROM pimpinan_wilayah_neo WHERE id=? AND kd_wilayah=? LIMIT 1',[$secondOfficialId,$scope[0]])->fetch();
+          $active=$selected?RegionalLeadershipService::activeOfficial($this->db,$scope[0],$scope[2],(string)$selected['jenis_pimpinan'],$effectiveDate):null;
+          if(!$active||(int)$active['id']!==$secondOfficialId)throw new FieldValidationException('pihak_kedua_pimpinan_id','Pimpinan wilayah yang dipilih tidak aktif pada tanggal dokumen.');
+          $secondOfficial=$active;
+        }elseif($secondStructureId){
+          $second=$structure($secondStructureId);
+          if(!$second)throw new FieldValidationException('pihak_kedua_struktur_id','Pihak kedua yang dipilih tidak aktif pada tanggal dokumen.');
+        }elseif(in_array((string)($data['pihak_kedua_pimpinan_jenis']??''),['kepala','wakil','sekda'],true)){
+          $secondRole=(string)$data['pihak_kedua_pimpinan_jenis'];
+          $secondOfficial=RegionalLeadershipService::activeOfficial($this->db,$scope[0],$scope[2],$secondRole,$effectiveDate);
+        }elseif(!empty($first['parent_id'])){
+          $parentOpd=$first['parent_kd_opd']?:$scope[1];
+          $second=$this->db->query(
+            "SELECT s.id,s.pegawai_id,s.nama_jabatan
+             FROM struktur_jabatan_opd_neo s
+             JOIN db_asn_pemda_neo a ON a.id=s.pegawai_id
+               AND a.kd_wilayah COLLATE utf8mb4_general_ci=s.kd_wilayah COLLATE utf8mb4_general_ci
+               AND a.is_deleted=0 AND a.disable=0 AND COALESCE(a.aktif,1)=1
+             WHERE s.id=? AND s.kd_wilayah=? AND s.kd_opd=? AND s.tahun=? AND s.is_deleted=0
+               AND s.status_jabatan='AKTIF' AND s.berlaku_mulai<=?
+               AND (s.berlaku_sampai IS NULL OR s.berlaku_sampai>=?) LIMIT 1",
+            [(int)$first['parent_id'],$scope[0],$parentOpd,$scope[2],$effectiveDate,$effectiveDate]
+          )->fetch()?:null;
+        }
+        if(!$second&&!$secondOfficial&&empty($data['pihak_kedua_struktur_id'])&&empty($data['pihak_kedua_pimpinan_jenis'])&&preg_match('/kepala|direktur/i',(string)$first['nama_jabatan'])){
+          $secondOfficial=RegionalLeadershipService::activeOfficial($this->db,$scope[0],$scope[2],'kepala',$effectiveDate);
+        }
+        $secondRole=(string)($data['pihak_kedua_pimpinan_jenis']??'');
         $data['pihak_pertama_struktur_id'] = (int)$first['id']; $data['pihak_pertama_pegawai_id'] = (int)$first['pegawai_id']; $data['pihak_pertama_jabatan'] = $first['nama_jabatan'];
-        $data['pihak_kedua_struktur_id'] = (int)$second['id']; $data['pihak_kedua_pegawai_id'] = (int)$second['pegawai_id']; $data['pihak_kedua_jabatan'] = $second['nama_jabatan'];
+        $data['pihak_kedua_struktur_id'] = $second ? (int)$second['id'] : null;
+        $data['pihak_kedua_pimpinan_id'] = $secondOfficial ? (int)$secondOfficial['id'] : null;
+        $data['pihak_kedua_pimpinan_jenis'] = $secondOfficial ? (string)$secondOfficial['jenis_pimpinan'] : (in_array($secondRole,['kepala','wakil','sekda'],true)?$secondRole:null);
+        $data['pihak_kedua_pegawai_id'] = $second ? (int)$second['pegawai_id'] : ($secondOfficial ? (int)($secondOfficial['pegawai_id']??0) ?: null : null);
+        $data['pihak_kedua_jabatan'] = $second['nama_jabatan']??($secondOfficial ? ($regionalTitles[(string)$secondOfficial['jenis_pimpinan']]??$regionalTitles['kepala']) : ($regionalTitles[$secondRole]??''));
       }
     }
     if ($table === 'pohon_kinerja_neo' && !empty($data['sumber_kinerja_key']) && preg_match('/^(sasaran_renstra|program_renstra|kegiatan_renstra|sub_kegiatan_renstra):(\d+)$/', (string)$data['sumber_kinerja_key'], $m)) {
@@ -804,7 +875,26 @@ AUDIT TRAIL (TIDAK DIUBAH)
     if ($table === 'perjanjian_kinerja_detail_neo') {
       $r = null;
       if (!empty($data['pohon_kinerja_id'])) $r = $this->db->query('SELECT uraian_kinerja sasaran,indikator,satuan,target,iku_id FROM pohon_kinerja_neo WHERE id=? AND kd_wilayah=? AND kd_opd=? AND tahun=? AND is_deleted=0 LIMIT 1', [(int)$data['pohon_kinerja_id'], ...$scope])->fetch();
-      elseif (!empty($data['iku_id'])) $r = $this->db->query('SELECT nama_indikator sasaran,nama_indikator indikator,satuan,target_akhir target,id iku_id FROM iku_opd_neo WHERE id=? AND kd_wilayah=? AND kd_opd=? AND is_deleted=0 LIMIT 1', [(int)$data['iku_id'], $scope[0], $scope[1]])->fetch();
+      elseif (!empty($data['iku_id'])) {
+        $r = $this->db->query(
+          'SELECT i.nama_indikator sasaran,i.nama_indikator indikator,i.satuan,i.target_t1,i.target_t2,i.target_t3,i.target_t4,i.target_t5,i.target_akhir,i.id iku_id,COALESCE(renstra_period.periode_mulai,active_period.periode_mulai) periode_mulai
+           FROM iku_opd_neo i
+           LEFT JOIN renstra_neo rs ON rs.id=i.renstra_id AND rs.kd_wilayah=i.kd_wilayah AND rs.kd_opd=i.kd_opd AND rs.is_deleted=0
+           LEFT JOIN periode_rpjmd renstra_period ON renstra_period.id=rs.periode_id AND renstra_period.kd_wilayah=i.kd_wilayah
+           LEFT JOIN (
+             SELECT periode_mulai FROM periode_rpjmd
+             WHERE kd_wilayah=? AND periode_mulai<=? AND periode_selesai>=?
+             ORDER BY status_aktif DESC,id DESC LIMIT 1
+           ) active_period ON 1=1
+           WHERE i.id=? AND i.kd_wilayah=? AND i.kd_opd=? AND i.is_deleted=0 LIMIT 1',
+          [$scope[0], $scope[2], $scope[2], (int)$data['iku_id'], $scope[0], $scope[1]]
+        )->fetch();
+        if ($r) {
+          $targetIndex = (int)$scope[2] - (int)($r['periode_mulai'] ?? 0) + 1;
+          $annualTarget = $targetIndex >= 1 && $targetIndex <= 5 ? ($r['target_t'.$targetIndex] ?? null) : null;
+          $r['target'] = $annualTarget !== null && $annualTarget !== '' ? $annualTarget : ($r['target_akhir'] ?? 0);
+        }
+      }
       if ($r) {
         $data['iku_id'] = $data['iku_id'] ?? $r['iku_id'];
         if (empty($data['sasaran_kinerja'])) $data['sasaran_kinerja'] = $r['sasaran'];
@@ -812,9 +902,25 @@ AUDIT TRAIL (TIDAK DIUBAH)
         if (empty($data['satuan'])) $data['satuan'] = $r['satuan'];
         if (($data['target'] ?? '') === '') $data['target'] = $r['target'] ?? 0;
       }
-      if (!empty($data['kd_sub_keg']) && in_array($data['sumber_anggaran'] ?? '', ['renja', 'rka', 'dpa'], true)) {
-        $t = $data['sumber_anggaran'] . '_neo';
-        $sum = $this->db->query("SELECT COALESCE(SUM(jumlah),0) total FROM `$t` WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND kd_sub_keg=? AND is_deleted=0", [...$scope, $data['kd_sub_keg']])->fetch();
+      $agreement = null;
+      if (!empty($data['perjanjian_kinerja_id'])) {
+        $agreement = $this->db->query(
+          'SELECT jenis_anggaran,tanggal_dokumen FROM perjanjian_kinerja_neo WHERE id=? AND kd_wilayah=? AND kd_opd=? AND tahun=? AND is_deleted=0 LIMIT 1',
+          [(int)$data['perjanjian_kinerja_id'], ...$scope]
+        )->fetch();
+        if (!$agreement) throw new FieldValidationException('perjanjian_kinerja_id','Perjanjian Kinerja tidak ditemukan pada wilayah, OPD, dan tahun aktif.');
+      }
+      $budgetSource = (string)($data['sumber_anggaran'] ?? '');
+      if (in_array($budgetSource, ['dpa', 'dppa'], true) && $agreement && $budgetSource !== ($agreement['jenis_anggaran'] ?? 'dpa')) {
+        throw new FieldValidationException('sumber_anggaran','Sumber anggaran harus sama dengan basis DPA/DPPA pada dokumen Perjanjian Kinerja.');
+      }
+      if (!empty($data['kd_sub_keg']) && in_array($budgetSource, ['renja', 'rka', 'dpa', 'dppa'], true)) {
+        $t = $budgetSource . '_neo';
+        $approvalFilter = in_array($budgetSource, ['dpa', 'dppa'], true) ? ' AND setujui=1 AND kunci=1' : '';
+        $sum = $this->db->query("SELECT COALESCE(SUM(jumlah),0) total,COUNT(*) jumlah_baris FROM `$t` WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND kd_sub_keg=? AND is_deleted=0$approvalFilter", [...$scope, $data['kd_sub_keg']])->fetch();
+        if (in_array($budgetSource, ['dpa', 'dppa'], true) && (int)($sum['jumlah_baris'] ?? 0) === 0) {
+          throw new FieldValidationException('kd_sub_keg','Sub kegiatan belum memiliki rincian '.$budgetSource.' yang disetujui dan dikunci pada tahun aktif.');
+        }
         $data['anggaran'] = (float)($sum['total'] ?? 0);
       }
     }
@@ -865,6 +971,83 @@ AUDIT TRAIL (TIDAK DIUBAH)
       $data['capaian_persen'] = $this->performancePercentage($target, $realization, $polarity);
     }
     return $data;
+  }
+
+  private function seedAgreementDetails(int $agreementId, array $agreement): void
+  {
+    $scope = [
+      (string)($this->user['kd_wilayah'] ?? ''),
+      (string)($this->user['kd_opd'] ?? ''),
+      (int)($this->user['tahun'] ?? date('Y')),
+    ];
+    $existing = $this->db->query(
+      'SELECT COUNT(*) jumlah FROM perjanjian_kinerja_detail_neo
+       WHERE perjanjian_kinerja_id=? AND kd_wilayah=? AND kd_opd=? AND tahun=? AND is_deleted=0',
+      [$agreementId, ...$scope]
+    )->fetch();
+    if ((int)($existing['jumlah'] ?? 0) > 0) return;
+
+    $ikus = $this->db->query(
+      'SELECT i.id,i.kode_iku,i.nama_indikator,i.satuan,i.target_t1,i.target_t2,i.target_t3,i.target_t4,i.target_t5,i.target_akhir,
+              COALESCE(rp.periode_mulai,active.periode_mulai) periode_mulai,
+              COALESCE(NULLIF(parent.uraian_kinerja,""),NULLIF(s.nama_sasaran,""),NULLIF(node.uraian_kinerja,""),i.nama_indikator) sasaran_kinerja,
+              COALESCE(NULLIF(node.indikator,""),i.nama_indikator) indikator_kinerja,
+              COALESCE(NULLIF(node.satuan,""),i.satuan) satuan_kinerja,
+              program.uraian program_kegiatan,node.id pohon_kinerja_id
+       FROM iku_opd_neo i
+       LEFT JOIN renstra_neo rs ON rs.id=i.renstra_id AND rs.kd_wilayah COLLATE utf8mb4_general_ci=i.kd_wilayah COLLATE utf8mb4_general_ci
+         AND rs.kd_opd COLLATE utf8mb4_general_ci=i.kd_opd COLLATE utf8mb4_general_ci AND rs.is_deleted=0
+       LEFT JOIN periode_rpjmd rp ON rp.id=rs.periode_id AND rp.kd_wilayah COLLATE utf8mb4_general_ci=i.kd_wilayah COLLATE utf8mb4_general_ci
+       LEFT JOIN (
+         SELECT periode_mulai FROM periode_rpjmd
+         WHERE kd_wilayah=? AND periode_mulai<=? AND periode_selesai>=?
+         ORDER BY status_aktif DESC,id DESC LIMIT 1
+       ) active ON 1=1
+       LEFT JOIN sasaran_renstra_neo s ON s.id=i.sasaran_renstra_id
+       LEFT JOIN program_renstra_neo program ON program.id=i.program_renstra_id
+       LEFT JOIN pohon_kinerja_neo node ON node.id=(
+         SELECT candidate.id FROM pohon_kinerja_neo candidate
+         WHERE candidate.iku_id=i.id AND candidate.kd_wilayah=? AND candidate.kd_opd=? AND candidate.tahun=?
+           AND candidate.is_deleted=0 ORDER BY candidate.kode_kinerja,candidate.id LIMIT 1
+       )
+       LEFT JOIN pohon_kinerja_neo parent ON parent.id=node.parent_id AND parent.is_deleted=0
+       WHERE i.kd_wilayah=? AND i.kd_opd=? AND i.is_deleted=0
+       ORDER BY i.kode_iku,i.id',
+      [$scope[0],$scope[2],$scope[2],$scope[0],$scope[1],$scope[2],$scope[0],$scope[1]]
+    )->fetchAll();
+
+    $basis = in_array(($agreement['jenis_anggaran'] ?? 'dpa'), ['dpa','dppa'], true)
+      ? (string)$agreement['jenis_anggaran']
+      : 'dpa';
+    $now = date('Y-m-d H:i:s');
+    foreach ($ikus as $index => $iku) {
+      $yearOffset = $scope[2] - (int)($iku['periode_mulai'] ?? 0) + 1;
+      $target = $yearOffset >= 1 && $yearOffset <= 5 ? ($iku['target_t'.$yearOffset] ?? null) : null;
+      if ($target === null || $target === '') $target = $iku['target_akhir'] ?? null;
+      $missingTarget = $target === null || $target === '';
+      $detail = [
+        'perjanjian_kinerja_id' => $agreementId,
+        'kd_wilayah' => $scope[0],
+        'kd_opd' => $scope[1],
+        'tahun' => $scope[2],
+        'nomor_urut' => $index + 1,
+        'bagian' => 'utama',
+        'pohon_kinerja_id' => $iku['pohon_kinerja_id'] ?: null,
+        'iku_id' => (int)$iku['id'],
+        'sasaran_kinerja' => trim((string)$iku['sasaran_kinerja']),
+        'indikator_kinerja' => trim((string)$iku['indikator_kinerja']),
+        'satuan' => trim((string)$iku['satuan_kinerja']),
+        'target' => $missingTarget ? 0 : $target,
+        'program_kegiatan' => $iku['program_kegiatan'] ?: null,
+        'anggaran' => 0,
+        'sumber_anggaran' => $basis,
+        'keterangan' => $missingTarget ? 'Target tahunan IKU belum tersedia; lengkapi sebelum penetapan.' : null,
+        'is_deleted' => 0,
+        'tgl_insert' => $now,
+        'username_insert' => $this->user['username'] ?? 'system',
+      ];
+      $this->db->insert('perjanjian_kinerja_detail_neo', $detail);
+    }
   }
 
   private function normalizeContractProcurement(string $table, array $data): array
@@ -1251,6 +1434,10 @@ kd_sub_keg → nama_sub_keg
         $request,
         $profile
       );
+
+      if ($table === 'perjanjian_kinerja_neo') {
+        $this->seedAgreementDetails((int)$id, $filtered);
+      }
 
       if ($table === 'kontrak_neo') {
         $this->saveContractItemsFromRequest($id, $request, $filtered);

@@ -10,6 +10,31 @@ class RegionalLeadershipService
         return ['kepala' => trim($head . ' ' . $region), 'wakil' => trim('Wakil ' . $head . ' ' . $region), 'sekda' => trim('Sekretaris Daerah ' . $region)];
     }
 
+    public static function activeOfficial($db,string $wilayah,int $year,string $role,string $date):?array
+    {
+        if(!in_array($role,['kepala','wakil','sekda'],true))throw new InvalidArgumentException('Jenis pimpinan wilayah tidak valid.');
+        return $db->query(
+            "SELECT * FROM pimpinan_wilayah_neo
+             WHERE kd_wilayah=? AND tahun<=? AND jenis_pimpinan=? AND tmt_jabatan<=?
+               AND TRIM(nama_pejabat)<>'' AND COALESCE(username_insert,'')<>'migration_phase55'
+             ORDER BY tmt_jabatan DESC,tahun DESC,id DESC LIMIT 1",
+            [$wilayah,$year,$role,$date]
+        )->fetch()?:null;
+    }
+
+    public static function officialsForYear($db,string $wilayah,int $year,string $date):array
+    {
+        $officials=[];
+        foreach(['kepala','wakil','sekda'] as $role){
+            $official=self::activeOfficial($db,$wilayah,$year,$role,$date);
+            if(!$official)continue;
+            $official['is_inherited']=(int)$official['tahun']<$year;
+            $official['tahun_sumber']=(int)$official['tahun'];
+            $officials[]=$official;
+        }
+        return $officials;
+    }
+
     public static function legacyRole(array $row): ?string
     {
         if (!in_array($row['kd_opd'] ?? '', ['BUPATI', 'GUBERNUR', 'WALIKOTA', 'SETDA'], true)) return null;
@@ -42,6 +67,8 @@ class RegionalLeadershipService
                 'id' => 'wilayah-' . $role, 'jenis_pimpinan' => $role,
                 'nama_jabatan' => $title, 'nama_jabatan_display' => $title,
                 'nama_pegawai' => $official['nama_pejabat'] ?? $official['nama_pegawai'] ?? '',
+                'is_inherited' => !empty($official['is_inherited']),
+                'tahun_sumber' => $official['tahun_sumber'] ?? $official['tahun'] ?? null,
                 'struktur_key' => 'wilayah:' . $role,
                 'parent_key' => $role === 'kepala' ? 'wilayah:0' : 'wilayah:kepala',
                 'can_manage' => $canManage, 'eselon' => $role === 'sekda' ? 'II.a' : '',

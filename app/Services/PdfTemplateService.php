@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/OfficialLetterheadPdfService.php';
 
 class PdfTemplateService
 {
@@ -17,16 +18,18 @@ class PdfTemplateService
     $isDecision=$this->isDecision($header);
     $pageBox=$this->pageBox($pdf);
     $startY=max((float)$pageBox['top'],(float)$pdf->GetY());
-    $kop=$this->officialLetterhead();
-    if(!empty($kop['gunakan_gambar_kop'])&&!empty($kop['gambar_kop'])){$full=dirname(__DIR__,2).'/'.ltrim($kop['gambar_kop'],'/');if(is_file($full)){$imageWidth=min(165.0,$pageBox['width']);$pdf->Image($full,$pageBox['left'],$startY-4,$imageWidth,30,'','','',false,300);$pdf->SetY($startY+28);$logo=null;}}
-    if(empty($kop['gunakan_gambar_kop'])&&!empty($kop['logo_kiri'])){$custom=dirname(__DIR__,2).'/'.ltrim($kop['logo_kiri'],'/');if(is_file($custom))$logo=$custom;}
+    $kop=$this->officialLetterhead($header);
+    $full=OfficialLetterheadPdfService::imagePath((string)($kop['gambar_kop']??''));
+    if(!empty($kop['gunakan_gambar_kop'])&&$full){$imageWidth=min(165.0,$pageBox['width']);$size=getimagesize($full);$imageHeight=$size&&$size[0]>0?$imageWidth*$size[1]/$size[0]:30;OfficialLetterheadPdfService::image($pdf,$full,$pageBox['left'],$startY-4,$imageWidth,$imageHeight);$pdf->SetY($startY+$imageHeight+4);$logo=null;}
+    $custom=OfficialLetterheadPdfService::imagePath((string)($kop['logo_kiri']??''));
+    if(empty($kop['gunakan_gambar_kop'])&&$custom)$logo=$custom;
     $leftLogo=!empty($logo);
     $rightLogoPath='';
     if(empty($kop['gunakan_gambar_kop'])&&!empty($kop['logo_kanan'])){$right=dirname(__DIR__,2).'/'.ltrim($kop['logo_kanan'],'/');if(is_file($right))$rightLogoPath=$right;}
     $rightLogo=$rightLogoPath!=='';
     $logoSize=min(22.0,$pageBox['width']*.12);
-    if($leftLogo){$level=error_reporting();error_reporting($level & ~E_DEPRECATED);$pdf->Image($logo,$pageBox['left'],$startY,$logoSize,$logoSize,'','','',false,300);error_reporting($level);}
-    if($rightLogo)$pdf->Image($rightLogoPath,$pageBox['right']-$logoSize,$startY,$logoSize,$logoSize,'','','',false,300);
+    if($leftLogo)OfficialLetterheadPdfService::image($pdf,$logo,$pageBox['left'],$startY,$logoSize,$logoSize);
+    if($rightLogo)OfficialLetterheadPdfService::image($pdf,$rightLogoPath,$pageBox['right']-$logoSize,$startY,$logoSize,$logoSize);
     $headerLeft=$pageBox['left']+($leftLogo?min($logoSize+3,$pageBox['width']*.2):0);
     $headerRight=$pageBox['right']-($rightLogo?min($logoSize+3,$pageBox['width']*.2):0);
     $headerWidth=max(1,$headerRight-$headerLeft);
@@ -94,7 +97,7 @@ class PdfTemplateService
     $raw=$field!==''?($data[$field]??''):($item['value']??$item['text']??'');
     if(in_array($type,['editable_table','table'],true)){$options=is_array($item['row_options']??null)?$item['row_options']:[];$this->renderCollection($pdf,(string)$label,$raw,$item['columns']??[],$options);return;}
     $value=$this->stringValue($raw);if($value==='')return;
-    if(in_array($type,['title','paragraph','textarea'],true)){$pdf->SetFont($this->font,$type==='title'?'B':'',$this->fs());$pdf->MultiCell(0,6,$value,0,$type==='title'?'C':'J');$pdf->Ln(2);return;}
+    if(in_array($type,['title','paragraph','textarea'],true)){$pdf->SetFont($this->font,$type==='title'?'B':'',$this->fs());$pdf->MultiCell(0,6,$type==='title'?$value:rtrim($value)."\n",0,$type==='title'?'C':'J');$pdf->Ln(2);return;}
     $pdf->SetFont($this->font,'',$this->fs());$pdf->Cell(42,6,(string)$label,0,0);$pdf->Cell(4,6,':',0,0);$pdf->MultiCell(0,6,$value,0,'L');
   }
 
@@ -334,9 +337,11 @@ class PdfTemplateService
     return '';
   }
 
-  private function officialLetterhead():array
+  private function officialLetterhead(array $header):array
   {
-    try{$u=$_SESSION['user']??[];$row=DB::getInstance()->query('SELECT * FROM kop_surat_neo WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND aktif=1 AND is_deleted=0 ORDER BY id DESC LIMIT 1',[$u['kd_wilayah']??'', $u['kd_opd']??'', $u['tahun']??date('Y')])->fetch();return $row?:[];}catch(Throwable $e){return [];}
+    $user=$_SESSION['user']??[];
+    foreach(['kd_wilayah','kd_opd','tahun'] as $field)if(isset($header[$field]))$user[$field]=$header[$field];
+    return OfficialLetterheadPdfService::settings($user);
   }
   private function hexColor(string $hex):array{$hex=ltrim($hex,'#');if(!preg_match('/^[0-9a-f]{6}$/i',$hex))return [0,0,0];return [hexdec(substr($hex,0,2)),hexdec(substr($hex,2,2)),hexdec(substr($hex,4,2))];}
 }

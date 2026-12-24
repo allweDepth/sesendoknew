@@ -41,19 +41,27 @@ try{
   $sasaran=$db->insert('sasaran_renstra_neo',['tujuan_id'=>$tujuan,'kode_sasaran'=>'S.1','nama_sasaran'=>'Meningkatnya kualitas dan cakupan layanan infrastruktur dasar serta tata kelola PUPR','username_insert'=>$actor,'is_deleted'=>0]);
   $programIds=[];
   foreach($programs as $x){$detail=$x['detail']??[];$name=$clean($x['raw_name']);$programIds[$x['code']]=$db->insert('program_renstra_neo',['sasaran_id'=>$sasaran,'kode_program'=>$x['code'],'uraian'=>$name,'keterangan'=>$clean($detail['outcome']??''),'username_insert'=>$actor,'is_deleted'=>0]);$targets=$detail['targets']??[];$indicator=$clean($detail['indicator']??('Indikator '.$name));$satuan=$unit($indicator);$vals=['program_id'=>$programIds[$x['code']],'nama_indikator'=>$indicator,'satuan'=>$satuan,'baseline'=>$number($detail['baseline']??0),'target_t1'=>$number($targets[1]??0),'target_t2'=>$number($targets[2]??0),'target_t3'=>$number($targets[3]??0),'target_t4'=>$number($targets[4]??0),'target_t5'=>$number($targets[5]??0),'target_akhir'=>$number($targets[5]??0),'username_insert'=>$actor,'is_deleted'=>0];$db->insert('indikator_program_renstra_neo',$vals);}
-  $ikuRows=[
-    ['IKU-01','Indeks Infrastruktur','Angka',3.04,[3.86,4.27,4.68,5.09,5.50],null],
-    ['IKU-02','Persentase tingkat kondisi jalan kabupaten/kota baik dan sedang','%',18.64,[23.65,26.16,28.65,31.15,33.65],'1.03.10'],
-    ['IKU-03','Persentase Laporan yang disusun tepat waktu','%',88,[92,94,96,98,100],'1.03.01'],
-    ['IKU-04','Persentase tersedianya luasan RTH publik sebesar 20% dari luas wilayah kota/kawasan','%',1.55,[0.31,0.31,0.31,0.31,0.31],'1.03.09'],
-    ['IKU-05','Persentase Jumlah Penduduk yang terlayani air bersih','%',17,[3,4,4,4,4],'1.03.03'],
-    ['IKU-06','Pengaturan NSPK (Norma, Standar, Prosedur, Kriteria) dalam kegiatan pengawasan','%',0,[100,100,100,100,100],'1.03.11'],
-    ['IKU-07','Persentase Rumah Tinggal Bersanitasi','%',60.57,[64.57,66.57,68.57,70.57,72.57],'1.03.05']];
-  foreach($ikuRows as [$code,$indicator,$satuan,$baseline,$targets,$programCode])$db->insert('iku_opd_neo',['kd_wilayah'=>$wilayah,'kd_opd'=>$opd,'renstra_id'=>$renstra,'sasaran_renstra_id'=>$sasaran,'program_renstra_id'=>$programCode?($programIds[$programCode]??null):null,'kode_iku'=>$code,'nama_indikator'=>$indicator,'definisi_operasional'=>'Indikator Kinerja Utama pada Tabel 4.5 Renstra Dinas PUPR Kabupaten Pasangkayu','satuan'=>$satuan,'polaritas'=>'maksimal','frekuensi_pengukuran'=>'tahunan','baseline'=>$baseline,'target_t1'=>$targets[0],'target_t2'=>$targets[1],'target_t3'=>$targets[2],'target_t4'=>$targets[3],'target_t5'=>$targets[4],'target_akhir'=>$targets[4],'status'=>'draft','keterangan'=>'Sumber Tabel 4.5 IKU Renstra 2025-2030','username_insert'=>$actor,'is_deleted'=>0]);
+  $indicatorCatalog=require __DIR__.'/../database/seeds/pupr_renstra_indicator_catalog.php';
+  foreach($indicatorCatalog as $indicator){
+    $targets=$indicator['targets'];
+    $programCode=$indicator['program_code'];
+    $db->insert('iku_opd_neo',[
+      'kd_wilayah'=>$wilayah,'kd_opd'=>$opd,'renstra_id'=>$renstra,'sasaran_renstra_id'=>$sasaran,
+      'program_renstra_id'=>$programCode?($programIds[$programCode]??null):null,
+      'kode_iku'=>$indicator['kode'],'jenis_indikator'=>$indicator['jenis'],'nama_indikator'=>$indicator['indikator'],
+      'definisi_operasional'=>'Indikator kinerja pada '.$indicator['sumber'],
+      'sumber_data'=>$indicator['sumber'],'satuan'=>$indicator['satuan'],'polaritas'=>'maksimal',
+      'frekuensi_pengukuran'=>'tahunan','baseline'=>$indicator['baseline'],
+      'target_t1'=>$targets[0],'target_t2'=>$targets[1],'target_t3'=>$targets[2],
+      'target_t4'=>$targets[3],'target_t5'=>$targets[4],'target_akhir'=>$targets[4],
+      'status'=>'draft','keterangan'=>'Sumber '.$indicator['sumber'],
+      'username_insert'=>$actor,'is_deleted'=>0
+    ]);
+  }
   $activityIds=[];foreach($activities as $x){$program=implode('.',array_slice(explode('.',$x['code']),0,3));$activityIds[$x['code']]=$db->insert('kegiatan_renstra_neo',['program_id'=>$programIds[$program],'kode_kegiatan'=>$x['code'],'uraian'=>$clean($x['raw_name']),'keterangan'=>$clean($x['detail']['outcome']??''),'username_insert'=>$actor,'is_deleted'=>0]);}
   foreach($subs as $x){$activity=implode('.',array_slice(explode('.',$x['code']),0,5));$d=$x['detail']??[];$targets=$d['targets']??[];$indicator=$clean($d['indicator']??'');$db->insert('sub_kegiatan_renstra_neo',['kegiatan_renstra_id'=>$activityIds[$activity],'master_sub_kegiatan_id'=>$master[$x['code']],'lokasi'=>$clean($x['row'][15]??'Kabupaten Pasangkayu')?:'Kabupaten Pasangkayu','kelompok_sasaran'=>'Masyarakat dan pemangku kepentingan Kabupaten Pasangkayu','indikator_keluaran'=>$indicator,'satuan'=>$unit($indicator),'baseline'=>$number($d['baseline']??0),'target_t1'=>$number($targets[1]??0),'anggaran_t1'=>$number($x['row'][5]??0),'target_t2'=>$number($targets[2]??0),'anggaran_t2'=>$number($x['row'][7]??0),'target_t3'=>$number($targets[3]??0),'anggaran_t3'=>$number($x['row'][9]??0),'target_t4'=>$number($targets[4]??0),'anggaran_t4'=>$number($x['row'][11]??0),'target_t5'=>$number($targets[5]??0),'anggaran_t5'=>$number($x['row'][13]??0),'target_akhir'=>$number($targets[5]??0),'keterangan'=>'Output: '.$clean($d['outcome']??''),'username_insert'=>$actor,'is_deleted'=>0]);}
   $db->query('DELETE FROM batas_pagu_opd_neo WHERE kd_wilayah=? AND kd_opd=? AND tahun BETWEEN 2025 AND 2030',[$wilayah,$opd]);
   foreach($totals as $year=>$total){foreach(['renja','rka','dpa','renja_p','rka_p','dppa'] as $doc)$db->insert('batas_pagu_opd_neo',['kd_wilayah'=>$wilayah,'kd_opd'=>$opd,'tahun'=>$year,'dokumen'=>$doc,'pagu_maksimal'=>$total,'keterangan'=>'Batas pagu TAPD berdasarkan pagu indikatif Renstra PUPR 2026-2030','username_insert'=>$actor,'is_deleted'=>0]);$existing=$db->query('SELECT id FROM master_biaya WHERE kode=? AND kd_wilayah=? AND tahun=? LIMIT 1',['PUPR-PAGU-'.$year,$wilayah,$year])->fetch();$ssh=['tipe'=>'ssh','kode'=>'PUPR-PAGU-'.$year,'kelompok_barang'=>'Komponen sementara penyusunan anggaran PUPR','uraian'=>'Komponen placeholder pagu Renstra PUPR '.$year,'spesifikasi'=>'Harga satuan sementara; wajib dirinci dan diganti OPD saat menyusun RKA/DPA','satuan_id'=>1,'harga'=>1,'keterangan'=>'DUMMY TERKENDALI - hanya untuk mengakomodasi input rincian sampai SSH definitif tersedia','kd_wilayah'=>$wilayah,'tahun'=>$year,'peraturan_id'=>4,'disable'=>0,'is_deleted'=>0,'username_insert'=>$actor];if($existing)$db->update('master_biaya',$ssh,'WHERE id=?',[$existing['id']]);else$db->insert('master_biaya',$ssh);}
   $db->commit();
-  echo json_encode(['renstra_id'=>$renstra,'program'=>count($programs),'kegiatan'=>count($activities),'sub_kegiatan'=>count($subs),'iku'=>count($ikuRows),'pagu'=>$totals],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE),PHP_EOL;
+  echo json_encode(['renstra_id'=>$renstra,'program'=>count($programs),'kegiatan'=>count($activities),'sub_kegiatan'=>count($subs),'indikator_kinerja'=>count($indicatorCatalog),'pagu'=>$totals],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE),PHP_EOL;
 }catch(Throwable $e){$db->rollback();throw $e;}

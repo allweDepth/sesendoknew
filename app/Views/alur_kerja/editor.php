@@ -15,7 +15,7 @@ $toolButton = static function (string $tool, string $label, string $asset, bool 
 };
 ?>
 <link rel="stylesheet" href="<?= asset_url('/assets/css/alur-kerja.css') ?>">
-<section class="ak-editor" data-workflow-editor aria-labelledby="ak-editor-title" data-canvas="<?= $escape($activeCanvas) ?>" data-ak-view="<?= $showGallery ? 'grid' : 'diagram' ?>"
+<section class="ak-editor" data-workflow-editor aria-labelledby="ak-editor-title" data-workflow-id="<?= $id ?>" data-workflow-version="<?= (int)$row['versi'] ?>" data-canvas="<?= $escape($activeCanvas) ?>" data-ak-view="<?= $showGallery ? 'grid' : 'diagram' ?>"
   data-ak-worker="<?= asset_url('/assets/js/modules/alur-kerja-simulation-worker.js') ?>">
   <header class="ak-editor-heading">
     <div class="ak-doc-title">
@@ -36,7 +36,7 @@ $toolButton = static function (string $tool, string $label, string $asset, bool 
       <?php if ($canEdit): ?>
       <button class="ui small primary button" type="submit" form="ak-save"><i class="save outline icon" aria-hidden="true"></i>Simpan</button>
       <?php elseif ($canManage): ?>
-      <a class="ui small primary button" data-ak-edit-link href="<?= $base ?>?id=<?= $id ?>&amp;diagram=<?= rawurlencode($activeCanvas) ?>"><i class="edit outline icon" aria-hidden="true"></i>Edit</a>
+      <a class="ui small primary button" data-ak-edit-link data-spa="server" href="<?= $base ?>?id=<?= $id ?>&amp;diagram=<?= rawurlencode($activeCanvas) ?>"><i class="edit outline icon" aria-hidden="true"></i>Edit</a>
       <?php endif; ?>
     </div>
   </header>
@@ -220,6 +220,16 @@ $toolButton = static function (string $tool, string $label, string $asset, bool 
           <?php endif; ?>
           <div class="field"><label for="ak-element-name">Nama atau label</label><textarea id="ak-element-name" name="name" rows="2" maxlength="250" <?= $canEdit ? '' : 'readonly' ?>></textarea></div>
           <div class="field" data-ak-field="docs"><label for="ak-element-docs">Dokumentasi</label><textarea id="ak-element-docs" name="docs" maxlength="8000" rows="5" <?= $canEdit ? '' : 'readonly' ?>></textarea></div>
+          <div class="field" data-ak-field="performanceTree" hidden>
+            <label for="ak-performance-tree">Pohon Kinerja terkait</label>
+            <select id="ak-performance-tree" name="performanceTreeId" class="ui fluid search dropdown" <?= $canEdit ? '' : 'disabled' ?>>
+              <option value="">Tidak ditautkan</option>
+              <?php foreach ($performanceTreeNodes as $treeNode): ?>
+              <option value="<?= (int)$treeNode['id'] ?>"><?= $escape(strtoupper((string)$treeNode['jenjang']).' | '.$treeNode['kode_kinerja'].' - '.$treeNode['uraian_kinerja']) ?></option>
+              <?php endforeach; ?>
+            </select>
+            <?php if (!$performanceTreeNodes): ?><small>Belum ada item Pohon Kinerja pada OPD dan tahun aktif.</small><?php endif; ?>
+          </div>
           <?php if ($canEdit): ?>
           <div class="field" data-ak-field="taskType" hidden>
             <label for="ak-task-kind">Tipe aktivitas</label>

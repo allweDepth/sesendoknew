@@ -42,6 +42,8 @@
   let source = null;
   let simulationMark = null;
   let drag = null;
+  let arrowDrag = null;
+  let arrowPreview = null;
   let manualScale = 1;
   let drawingBounds;
   let renderedScale = 1;
@@ -60,8 +62,15 @@
   const snapshots = new Map();
   const pendingChanges = new Map();
   const clipboardKey = form ? 'alur-kerja-elements:' + form.elements._csrf.value : '';
+  const draftPrefix = form ? 'alur-kerja-draft:' + form.elements._csrf.value + ':' + root.dataset.workflowId + ':' : '';
+  let draftKey = form ? draftPrefix + root.dataset.workflowVersion : '';
+  const uiStateKey = form ? 'alur-kerja-ui:' + form.elements._csrf.value + ':' + root.dataset.workflowId : '';
   const paletteButtons = [...root.querySelectorAll('[data-ak-tool]')];
   select.value = canvas.key;
+  if (form) {
+    restoreDraft();
+    restoreUiState();
+  }
   const simulation = window.mountWorkflowSimulation?.({root, inspector, canvases, activeCanvas: () => canvas, markSimulationNode});
   const gallery = window.mountWorkflowGallery({root, canvases, current: () => canvas, open: navigate});
   const linkedButton = inspector.querySelector('[data-ak-linked-diagram]');
@@ -160,6 +169,8 @@
 
   function render() {
     const nodes = new Map([...canvas.bands, ...canvas.nodes].map(item => [item.id, item]));
+    const routes = new Map(canvas.edges.map(edge => [edge.id, routePoints(edge, nodes)]));
+    const crossingEffects = formatting.crossings(canvas.edges, routes);
     svg.replaceChildren();
     const defs = element('defs');
     const grid = element('pattern', {id: 'ak-grid', width: 12, height: 12, patternUnits: 'userSpaceOnUse'}, defs);
@@ -226,12 +237,11 @@
     for (const edge of canvas.edges) {
       const from = nodes.get(edge.from), to = nodes.get(edge.to);
       const visual = formatting.defaultsFor(edge);
-      const points = (visual.routing !== 'imported' || edge.points.length < 2) && from && to
-        ? connector(from, to) : edge.points;
+      const points = routes.get(edge.id) || edge.points;
       if (points.length < 2) continue;
       const g = group(edge);
       g.setAttribute('opacity', visual.opacity / 100);
-      const d = formatting.path(points, visual.routing);
+      const d = formatting.pathWithCrossings(points, visual.routing, crossingEffects.get(edge.id));
       element('path', {d, fill: 'none', stroke: 'transparent', 'stroke-width': 16}, g);
       const color = edge.stroke || '#395778';
       const pattern = ['Association', 'DataInputAssociation', 'DataOutputAssociation'].includes(edge.kind) ? '2 5'
@@ -259,6 +269,15 @@
     }
     if (!visible.length) label(svg, form ? 'Pilih elemen BPMN untuk mulai membuat diagram.' : 'Diagram kosong', left + width / 2, top + height / 2, 65, 2);
     overlay = element('g', {'pointer-events': 'none', 'aria-hidden': 'true', 'data-ak-overlay': '1'});
+    for (const edge of canvas.edges) {
+      const visual = formatting.defaultsFor(edge);
+      if (!form || !selected.has(edge.id) || visual.arrowPosition !== 'custom'
+        || !formatting.hasTargetArrow(edge, visual)) continue;
+      const point = routes.get(edge.id)?.at(-1);
+      if (point) element('circle', {cx: point[0], cy: point[1], r: 8 / renderedScale,
+        fill: '#fff', stroke: '#0075cf', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke',
+        'pointer-events': 'all', cursor: 'grab', 'data-ak-arrow-handle': edge.id}, overlay);
+    }
     get('[data-ak-count]').textContent = canvas.nodes.length + ' elemen · ' + canvas.edges.length + ' konektor';
   }
 
@@ -347,18 +366,23 @@
     properties.elements.name.value = item.name || '';
     properties.elements.docs.value = item.docs || '';
     properties.elements.condition.value = item.condition || '';
-    for (const field of ['docs', 'condition', 'box', 'fill', 'subflow', 'connectorStyle', 'vertical', 'corners', 'presets', 'shadow', 'taskType', 'sequenceMode']) {
+    for (const field of ['docs', 'condition', 'box', 'fill', 'subflow', 'performanceTree', 'connectorStyle', 'arrowAnchor',
+      'vertical', 'corners', 'presets', 'shadow', 'taskType', 'sequenceMode']) {
       const container = inspector.querySelector('[data-ak-field="' + field + '"]');
       if (!container) continue;
       const available = ({
         docs: Object.hasOwn(item, 'docs'), condition: item.kind === 'Transition', box: node,
         fill: !isEdge && item.kind !== 'group', subflow: item.linkable, connectorStyle: isEdge, vertical: node,
+        performanceTree: node && ['task', 'user', 'service', 'manual', 'script', 'send', 'receive', 'rule', 'subprocess'].includes(item.kind),
+        arrowAnchor: isEdge && item.appearance?.arrowPosition === 'custom',
         corners: node && !['start', 'end', 'event', 'exclusive', 'inclusive', 'parallel'].includes(item.kind),
         presets: !isEdge && !['group','phase'].includes(item.kind), shadow: node,
         taskType: item.taskEditable, sequenceMode: item.kind === 'Transition',
       })[field];
       container.hidden = !available;
-      container.querySelectorAll('input,textarea,select').forEach(input => { input.disabled = !available; });
+      container.querySelectorAll('input,textarea,select').forEach(input => {
+        input.disabled = !available || (!form && field === 'performanceTree');
+      });
     }
     if (form && item.taskEditable) window.jQuery('#ak-task-kind', inspector).closest('.ui.dropdown').dropdown('set selected', item.kind);
     if (form && item.kind === 'Transition') {
@@ -369,6 +393,11 @@
       const targets = window.jQuery(properties.elements.subflow.closest('.ui.dropdown') ?? properties.elements.subflow);
       targets.dropdown('clear');
       if (target && !target.sub) targets.dropdown('set selected', target.key);
+    }
+    if (properties.elements.performanceTreeId) {
+      const treeLink = window.jQuery(properties.elements.performanceTreeId.closest('.ui.dropdown'));
+      treeLink.dropdown('clear');
+      if (item.performanceTreeId) treeLink.dropdown('set selected', String(item.performanceTreeId));
     }
     if (form) {
       properties.elements.fill.value = item.fill || colors[item.kind] || '#ffffff';
@@ -438,10 +467,139 @@
     }
     changes[diagram][view].push(operation);
     dirty = true;
+    persistDraft();
   }
 
   function snapshot(item) {
     return structuredClone({nodes: item.nodes, bands: item.bands, edges: item.edges, owners: item.owners});
+  }
+
+  function routePoints(edge, nodes) {
+    const from = nodes.get(edge.from), to = nodes.get(edge.to);
+    const visual = formatting.defaultsFor(edge);
+    let points = (visual.routing !== 'imported' || edge.points.length < 2) && from && to
+      ? connector(from, to) : edge.points;
+    points = formatting.orientPoints(points, from, to);
+    let style = visual;
+    if (arrowPreview?.id === edge.id) {
+      style = {...visual, arrowPosition: 'custom', arrowSide: arrowPreview.side,
+        arrowFraction: arrowPreview.fraction * 100};
+    }
+    if (to && formatting.hasTargetArrow(edge, style)) points = formatting.attachArrow(points, to, style);
+    return points;
+  }
+
+  function restoreDraft() {
+    let encoded;
+    try {
+      encoded = sessionStorage.getItem(draftKey);
+    } catch (error) {
+      notice('Draft lokal tidak dapat dibaca: ' + error.message, true);
+      return;
+    }
+    if (!encoded) return;
+    try {
+      const draft = JSON.parse(encoded);
+      if (draft.version !== Number(root.dataset.workflowVersion) || !draft.changes || !draft.canvasStates) {
+        clearDraft();
+        notice('Draft lokal lama diabaikan karena versi alur kerja telah berubah.', true);
+        return;
+      }
+      let restored = false;
+      for (const [diagram, views] of Object.entries(draft.changes)) {
+        if (!/^\d{1,3}$/.test(diagram) || !views || typeof views !== 'object') continue;
+        for (const [view, operations] of Object.entries(views)) {
+          const key = diagram + ':' + view;
+          const state = draft.canvasStates[key];
+          const target = canvasByKey.get(key);
+          if (!target || !/^\d{1,3}$/.test(view) || !Array.isArray(operations) || !state
+            || !['nodes', 'bands', 'edges', 'owners'].every(name => Array.isArray(state[name]))) continue;
+          Object.assign(target, structuredClone(state));
+          changes[diagram] ??= {};
+          changes[diagram][view] = structuredClone(operations);
+          restored = true;
+        }
+      }
+      const draftCanvas = typeof draft.canvas === 'string' ? canvasByKey.get(draft.canvas) : null;
+      if (draftCanvas && draft.canvasStates[draftCanvas.key]) {
+        canvas = draftCanvas;
+        select.value = canvas.key;
+        const url = new URL(location.href);
+        url.searchParams.set('diagram', canvas.key);
+        history.replaceState(history.state, '', url);
+      }
+      if (typeof draft.name === 'string') form.elements.nama.value = draft.name;
+      if (typeof draft.description === 'string') form.elements.deskripsi.value = draft.description;
+      if (!restored && draft.name === undefined && draft.description === undefined) {
+        clearDraft();
+        return;
+      }
+      dirty = restored || form.elements.nama.value !== form.elements.nama.defaultValue
+        || form.elements.deskripsi.value !== form.elements.deskripsi.defaultValue;
+      metadataDirty = form.elements.nama.value !== form.elements.nama.defaultValue
+        || form.elements.deskripsi.value !== form.elements.deskripsi.defaultValue;
+      if (restored) notice('Draft lokal dipulihkan. Klik Simpan untuk menyimpan perubahan ke server.');
+    } catch (error) {
+      clearDraft();
+      notice('Draft lokal rusak dan tidak dapat dipulihkan: ' + error.message, true);
+    }
+  }
+
+  function restoreUiState() {
+    try {
+      const encoded = sessionStorage.getItem(uiStateKey);
+      if (!encoded) return;
+      const state = JSON.parse(encoded);
+      if (state?.canvas !== canvas.key || !Array.isArray(state.selected)) return;
+      const ids = new Set([...canvas.nodes, ...canvas.edges, ...canvas.bands].map(item => item.id));
+      for (const id of state.selected) if (typeof id === 'string' && ids.has(id)) selected.add(id);
+    } catch (error) {
+      notice('Pilihan elemen sebelumnya tidak dapat dipulihkan: ' + error.message, true);
+    }
+  }
+
+  function persistUiState() {
+    if (!uiStateKey) return;
+    try {
+      sessionStorage.setItem(uiStateKey, JSON.stringify({canvas: canvas.key, selected: [...selected]}));
+    } catch (error) {
+      notice('Pilihan elemen belum dapat disimpan di browser: ' + error.message, true);
+    }
+  }
+
+  function persistDraft() {
+    if (!form) return;
+    const canvasStates = {};
+    for (const [diagram, views] of Object.entries(changes)) {
+      for (const [view, operations] of Object.entries(views)) {
+        if (operations.length) {
+          const key = diagram + ':' + view;
+          const target = canvasByKey.get(key);
+          if (target) canvasStates[key] = snapshot(target);
+        }
+      }
+    }
+    const draft = {
+      version: Number(root.dataset.workflowVersion),
+      canvas: canvas.key,
+      changes,
+      canvasStates,
+      name: form.elements.nama.value,
+      description: form.elements.deskripsi.value,
+    };
+    try {
+      sessionStorage.setItem(draftKey, JSON.stringify(draft));
+    } catch (error) {
+      notice('Perubahan belum dapat dicadangkan di browser: ' + error.message, true);
+    }
+  }
+
+  function clearDraft() {
+    try {
+      sessionStorage.removeItem(draftKey);
+    } catch (error) {
+      console.error('Draft Alur Kerja tidak dapat dihapus dari penyimpanan browser.', error);
+    }
   }
 
   function updateHistoryButtons() {
@@ -486,6 +644,7 @@
     snapshots.set(key, data);
     to.push(entry);
     dirty = metadataDirty || Object.keys(changes).length > 0;
+    persistDraft();
     selected.clear();
     navigate(key, false);
     showProperties();
@@ -575,6 +734,12 @@
   function preview() {
     previewFrame = 0;
     if (!overlay || !pointer) return;
+    if (arrowDrag) {
+      const anchor = formatting.anchorAt(arrowDrag.target, position(pointer));
+      arrowPreview = {id: arrowDrag.edge.id, ...anchor};
+      render();
+      return;
+    }
     overlay.replaceChildren();
     if (drag) {
       const point = new DOMPoint(pointer.clientX, pointer.clientY).matrixTransform(drag.transform);
@@ -709,12 +874,24 @@
       selected.clear();
       if (id) selected.add(id);
     }
+    persistUiState();
     showProperties();
     render();
   }
 
   svg.addEventListener('pointerdown', event => {
     if (event.button !== 0 || sending) return;
+    const handle = event.target.closest('[data-ak-arrow-handle]');
+    if (form && handle) {
+      const edge = canvas.edges.find(item => item.id === handle.dataset.akArrowHandle);
+      const target = canvas.nodes.find(item => item.id === edge?.to);
+      if (!edge || !target) return;
+      arrowDrag = {edge, target};
+      svg.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const subprocess = event.target.closest('[data-ak-subprocess]');
     if (subprocess) {
       navigate(subprocess.dataset.akSubprocess);
@@ -732,9 +909,17 @@
       activate(id, event.shiftKey && !!id);
       return;
     }
-    if (!selected.has(id)) activate(id);
+    if (!selected.has(id)) {
+      selected.clear();
+      selected.add(id);
+      persistUiState();
+      showProperties();
+    }
     const items = canvas.nodes.filter(item => selected.has(item.id) && !item.boundary);
-    if (!items.length) return;
+    if (!items.length) {
+      render();
+      return;
+    }
     const transform = svg.getScreenCTM().inverse();
     const origin = new DOMPoint(event.clientX, event.clientY).matrixTransform(transform);
     const attached = canvas.nodes.filter(item => items.some(parent => item.boundary === parent.id));
@@ -743,9 +928,15 @@
       candidates: canvas.nodes.filter(item => !affected.includes(item))};
     svg.setPointerCapture(event.pointerId);
     svg.classList.add('ak-dragging');
+    render();
   });
 
   svg.addEventListener('pointermove', event => {
+    if (arrowDrag) {
+      pointer = event;
+      if (!previewFrame) previewFrame = requestAnimationFrame(preview);
+      return;
+    }
     if (!drag && (!form || !shapes.includes(tool))) return;
     pointer = event;
     if (!previewFrame) previewFrame = requestAnimationFrame(preview);
@@ -774,8 +965,35 @@
     drag = null;
     svg.classList.remove('ak-dragging');
   }
-  svg.addEventListener('pointerup', event => finishDrag(event, false));
-  svg.addEventListener('pointercancel', event => finishDrag(event, true));
+  function finishArrowDrag(event, cancelled) {
+    if (!arrowDrag) return;
+    if (previewFrame) cancelAnimationFrame(previewFrame);
+    const {edge, target} = arrowDrag;
+    const anchor = cancelled ? null : formatting.anchorAt(target, position(event));
+    arrowDrag = null;
+    arrowPreview = null;
+    pointer = null;
+    if (anchor) {
+      const fraction = Math.round(anchor.fraction * 10000) / 100;
+      const update = {arrowPosition: 'custom', arrowSide: anchor.side, arrowFraction: fraction};
+      const before = formatting.defaultsFor(edge);
+      if (before.arrowPosition !== update.arrowPosition || before.arrowSide !== update.arrowSide
+        || before.arrowFraction !== update.arrowFraction) {
+        edge.appearance = {...edge.appearance, ...update};
+        record({action: 'style', id: edge.id, appearance: update});
+        showProperties();
+      }
+    }
+    render();
+  }
+  svg.addEventListener('pointerup', event => {
+    if (arrowDrag) finishArrowDrag(event, false);
+    else finishDrag(event, false);
+  });
+  svg.addEventListener('pointercancel', event => {
+    if (arrowDrag) finishArrowDrag(event, true);
+    else finishDrag(event, true);
+  });
   svg.addEventListener('keydown', event => {
     const subprocess = event.target.closest('[data-ak-subprocess]');
     if (subprocess && ['Enter', ' '].includes(event.key)) {
@@ -820,6 +1038,7 @@
       edit.href = url.href;
     }
     if (select.value !== key) window.jQuery('#ak-diagram', root).dropdown('set selected', key);
+    persistUiState();
     render();
     if (changed) viewport.scrollTo(0, 0);
   }
@@ -839,6 +1058,7 @@
     $('#ak-diagram', root).dropdown();
     $('#ak-subflow', inspector).dropdown({fullTextSearch: true});
     $('#ak-task-kind, #ak-sequence-mode', inspector).dropdown();
+    if (selected.size) showProperties();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initializeDropdown, {once: true});
   else initializeDropdown();
@@ -1044,6 +1264,10 @@
       edit.docs = item.docs = values.get('docs');
       textChanged = true;
     }
+    if (values.has('performanceTreeId') && (item.performanceTreeId || '') !== values.get('performanceTreeId')) {
+      edit.performanceTreeId = item.performanceTreeId = values.get('performanceTreeId');
+      textChanged = true;
+    }
     if (values.has('taskKind') && item.kind !== values.get('taskKind')) {
       edit.taskKind = item.kind = values.get('taskKind');
       item.linkable = item.kind === 'task';
@@ -1114,6 +1338,7 @@
     canvas.edges = canvas.edges.filter(edge => edge !== item && edge.from !== item.id && edge.to !== item.id);
     record({action: 'delete', id: item.id});
     selected.clear();
+    persistUiState();
     showProperties();
     render();
   });
@@ -1205,6 +1430,7 @@
     if (event.key === 'Escape' && !event.target.closest('[role="dialog"]')) {
       setTool('select');
       selected.clear();
+      persistUiState();
       showProperties();
       render();
       return;
@@ -1216,7 +1442,10 @@
       action();
     }
   });
-  form.addEventListener('input', () => { metadataDirty = dirty = true; });
+  form.addEventListener('input', () => {
+    metadataDirty = dirty = true;
+    persistDraft();
+  });
   get('#ak-impor-form')?.addEventListener('submit', event => {
     if (!dirty) return;
     event.preventDefault();
@@ -1268,9 +1497,30 @@
       const response = await fetch(form.action, {method: 'POST', body: data,
         headers: {'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json'}});
       const result = await response.json().catch(() => null);
-      if (!response.ok || !result?.success) throw new Error(result?.message || 'Alur kerja gagal disimpan. Periksa sesi dan coba kembali.');
+      if (!response.ok || !result?.success || !Number.isInteger(result.version))
+        throw new Error(result?.message || 'Alur kerja gagal disimpan. Periksa sesi dan coba kembali.');
       dirty = false;
-      location.assign(result.url);
+      clearDraft();
+      root.dataset.workflowVersion = String(result.version);
+      form.elements.versi.value = String(result.version);
+      form.elements.nama.defaultValue = form.elements.nama.value;
+      form.elements.deskripsi.defaultValue = form.elements.deskripsi.value;
+      draftKey = draftPrefix + result.version;
+      get('#ak-editor-title').textContent = form.elements.nama.value;
+      const replaceForm = get('#ak-replace-form');
+      if (replaceForm) replaceForm.elements.versi.value = String(result.version);
+      for (const key of Object.keys(changes)) delete changes[key];
+      pendingChanges.clear();
+      snapshots.clear();
+      for (const item of canvases) snapshots.set(item.key, snapshot(item));
+      undoStack.length = 0;
+      redoStack.length = 0;
+      metadataDirty = false;
+      updateHistoryButtons();
+      persistUiState();
+      const targetUrl = new URL(result.url, location.href);
+      if (targetUrl.origin === location.origin) history.replaceState(history.state, '', targetUrl);
+      notice(result.message || 'Alur kerja disimpan.');
     } catch (error) {
       notice(error.message, true);
     } finally {

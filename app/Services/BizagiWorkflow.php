@@ -307,6 +307,7 @@ XML);
         'taskEditable' => ($kind === 'task' && !$node->hasAttribute('ArtifactType') && $node->localName === 'Activity'
           && (!$implementation || self::child($implementation, 'No') || ($task && $taskKind !== false)))
           || ($kind !== 'task' && isset(self::TASKS[$kind])),
+        'performanceTreeId' => self::editorTag($node, 'PerformanceTreeId'),
         'linkable' => $subFlow !== null || ($kind === 'task' && $implementation !== null
           && ($task === null || $task->childElementCount === 0)),
         'box' => self::bounds($node) ?? [75 + ($index % 7) * 170, 90 + intdiv($index, 7) * 110, 115, 58],
@@ -526,6 +527,16 @@ XML);
         $target = self::ensure($implementation, 'Task');
         if ($variant && $variant->localName !== self::TASKS[$kind]) $target->removeChild($variant);
         if (self::TASKS[$kind] !== '') self::ensure($target, self::TASKS[$kind]);
+      }
+      if (array_key_exists('performanceTreeId', $op)) {
+        if ($item->localName !== 'Activity' || self::child($item, 'Event') || self::child($item, 'Route')) {
+          self::invalid('Tautan Pohon Kinerja hanya dapat dipasang pada aktivitas BPMN.');
+        }
+        $treeId = self::field($op, 'performanceTreeId', 18);
+        if ($treeId !== '' && !preg_match('/^[1-9]\d{0,17}$/D', $treeId)) {
+          self::invalid('ID Pohon Kinerja tidak valid.');
+        }
+        self::editorTag($item, 'PerformanceTreeId', $treeId);
       }
       if (array_key_exists('sequenceMode', $op) && $item->localName === 'Transition') {
         $mode = self::field($op, 'sequenceMode', 15);

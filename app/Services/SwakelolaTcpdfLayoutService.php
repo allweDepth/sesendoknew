@@ -96,7 +96,7 @@ final class SwakelolaTcpdfLayoutService
     private static function paragraph(array $b,float $widthMm=160,bool $signatureSpace=false,bool $inCell=false):string
     {
         $f=self::fmt($b);$text=(string)$b['text'];if(trim($text)==='')return '<p style="font-size:'.($signatureSpace?max(8,min(12,(float)$f['size'])):6).'pt;line-height:'.($signatureSpace?max(1,min(1.5,(float)$f['line_height'])):1).'">&#160;</p>';
-        $align=match($b['align']??'left'){'both','justify'=>'justify','center'=>'center','right'=>'right',default=>'left'};
+        $align=match($b['align']??'justify'){'both','justify'=>'justify','center'=>'center','right'=>'right',default=>'justify'};
         $prefix=$f['prefix']??'';$marker='';
         if($prefix!==''&&str_starts_with($text,$prefix)&&preg_match('/^(?:[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*[.)]?|\([A-Za-z0-9]+\)|[•●▪◦–-])\s*$/u',trim($prefix)))$marker=$prefix;
         elseif(preg_match('/^((?:[0-9]+(?:\.[0-9]+)*[.)]?|[a-zA-Z][.)]|[ivxlcdmIVXLCDM]+[.)]|\([a-zA-Z0-9]+\)|[•●▪◦])\s+)/u',$text,$m))$marker=$m[1];
@@ -111,8 +111,6 @@ final class SwakelolaTcpdfLayoutService
                 $f['line_height']=max(1.16,(float)$f['line_height']);
                 $f['after']=max(5,(float)$f['after']);
             }
-        }elseif($align==='justify'){
-            $align='left';
         }
         $base='font-family:'.self::font($f['font']).';font-size:'.max(6,min(40,(float)$f['size'])).'pt;line-height:'.max(0.9,min(2.5,(float)$f['line_height'])).';';
         $hanging=$marker!==''?max(14,-(float)$f['first'],mb_strlen(trim($marker))*max(3.5,(float)$f['size']*0.6)+(float)$f['size']*0.25):0;
@@ -445,7 +443,7 @@ final class SwakelolaTcpdfLayoutService
         return $data['jadwal_dokumen']??[];
     }
 
-    private static function standardParagraph(string $text,string $align='left',bool $bold=false,int $size=11):array
+    private static function standardParagraph(string $text,string $align='justify',bool $bold=false,int $size=11):array
     {
         return ['type'=>'paragraph','text'=>$text,'align'=>$align,'style'=>$bold?['bold']:[],
             'word_format'=>['font'=>'Arial','size'=>$size,'line_height'=>1.14,'after'=>4]];

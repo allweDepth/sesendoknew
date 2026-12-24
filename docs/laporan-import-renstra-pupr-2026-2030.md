@@ -39,7 +39,19 @@ Dokumen menyebut target tahun 2025 sebagai tahun transisi, sedangkan periode RPJ
 
 Untuk setiap tahun, batas yang sama dipasang pada Renja, RKA, DPA, Perubahan Renja, Perubahan RKA, dan DPPA. Baris rincian dokumen tahunan sengaja dibiarkan kosong agar disusun pengguna melalui alur aplikasi dan tidak dianggap sebagai dokumen resmi yang telah ditetapkan.
 
-## IKU Tabel 4.5
+## Indikator Kinerja dari Renstra
+
+Menu Indikator Kinerja menyimpan kategori indikator bersama target tahunannya. Target T1-T5 dipetakan ke 2026-2030; target 2025 tetap dicatat dalam katalog sumber untuk kebutuhan data transisi.
+
+| Sumber Renstra | Jenis | Jumlah |
+|---|---|---:|
+| Tabel 4.5 | Indikator Kinerja Utama (IKU) | 7 |
+| Tabel 4.6 | Indikator Kinerja Kunci (IKK) | 11 |
+| Tabel 4.3 | Aspek Geografi dan Demografi | 2 |
+
+Kategori indikator tambahan, geografi, demografi, dan lainnya tersedia untuk data yang ditetapkan/diperlukan OPD. Kategori yang tidak mempunyai baris sumber pada Renstra tidak diisi dengan data perkiraan. Indikator dihubungkan ke Renstra aktif; memilih indikator untuk PK mengisi target berdasarkan tahun dokumen.
+
+### IKU Tabel 4.5
 
 1. Indeks Infrastruktur.
 2. Persentase tingkat kondisi jalan kabupaten/kota baik dan sedang.
@@ -73,4 +85,4 @@ Untuk setiap tahun tersedia 73 baris per subkegiatan pada RKPD, Renja, RKA, DPA,
 
 Dokumen PDF memuat target kinerja 2025, tetapi kolom pendanaannya baru dimulai pada 2026. Oleh sebab itu pagu 2025 merupakan **data transisi dummy/provisional** yang memakai pagu indikatif 2026, bukan pagu resmi 2025.
 
-Data SAKIP per tahun meliputi 73 target kinerja subkegiatan Renja, 292 evaluasi Renja (empat triwulan), 7 simpul pohon kinerja strategis, 1 Perjanjian Kinerja dengan 7 detail, 28 pengukuran triwulanan, dan 7 evaluasi Renstra. Rantai sumber dokumen dapat ditelusuri dari RKPD → Renja → RKA → DPA serta Renja → Renja Perubahan → RKA Perubahan → DPPA.
+Data SAKIP per tahun meliputi 73 target kinerja subkegiatan Renja, 292 evaluasi Renja (empat triwulan), 7 simpul pohon kinerja strategis, 1 Perjanjian Kinerja dengan 7 detail utama pada dataset awal, 28 pengukuran triwulanan, dan 7 evaluasi Renstra. Katalog indikator mencakup kategori IKU, IKK, dan aspek geografi-demografi; target tahunan berasal dari Renstra sehingga tidak perlu disalin atau diketik ulang. Rantai sumber dokumen dapat ditelusuri dari RKPD → Renja → RKA → DPA serta Renja → Renja Perubahan → RKA Perubahan → DPPA.

@@ -6,6 +6,8 @@ require_once __DIR__.'/../Services/BudgetScheduleService.php';
 
 require_once __DIR__.'/../Services/BudgetApprovalService.php';
 
+require_once __DIR__.'/../Services/OfficialLetterheadPdfService.php';
+
 class PengaturanController extends Controller
 {
     public function index()
@@ -120,14 +122,12 @@ class PengaturanController extends Controller
                 [$user['kd_wilayah']]
             )->fetch() ?: [];
             $public = realpath(__DIR__ . '/../../public');
-            foreach (['logo', 'peta'] as $field) {
+            $row['logo']=OfficialLetterheadPdfService::regionalLogoPublicPath($user);
+            foreach (['peta'] as $field) {
                 $relative = ltrim((string)($row[$field] ?? ''), '/');
                 $file = $relative !== '' ? realpath($public . '/' . $relative) : false;
                 $row[$field] = $file && str_starts_with($file, $public . DIRECTORY_SEPARATOR) && is_file($file)
                     ? $relative : null;
-            }
-            if (!$row['logo'] && ($row['kode'] ?? '') === '76.01') {
-                $row['logo'] = 'assets/img/umum/logo.png';
             }
             echo JsonResponse::success('Identitas wilayah', [], $row);
         } catch (Throwable $error) {

@@ -9,6 +9,7 @@ class ReferensiModule extends BaseCrudModule {
 	init(){
 		super.init();
 		this.bindSakipExports();
+		this.bindPerjanjianWorkspace();
 		this.bindQualificationExports();
 		$(document).off("change.rpjmdDefault",'[name="berlaku_mulai"]').on("change.rpjmdDefault",'[name="berlaku_mulai"]',function(){
 			const end=$(this).closest("form").find('[name="berlaku_sampai"]');
@@ -80,8 +81,38 @@ class ReferensiModule extends BaseCrudModule {
 	bindSakipExports(){
 		$(document).off("click.sakipExport","#crud-table-container [data-sakip-export]").on("click.sakipExport","#crud-table-container [data-sakip-export]",e=>{e.preventDefault();const kind=$(e.currentTarget).data("sakip-export");const tbl=this.state.tbl;const path=kind==="tree"?"/sakip/pohon_kinerja_pdf":`/sakip/export_pdf?tbl=${encodeURIComponent(tbl)}`;window.location.href=window.appUrl?window.appUrl(path):path;});
 	}
+	bindPerjanjianWorkspace(){
+		if(this.state?.tbl==="perjanjian_kinerja")this.loadAgreementReadiness();
+		const selector='#crud-table-container table[data-managed-table="perjanjian_kinerja"] tbody tr[data-id]';
+		if(!document.getElementById('sakipPkRowStyle'))$('head').append('<style id="sakipPkRowStyle">#crud-table-container table[data-managed-table="perjanjian_kinerja"] tbody tr[data-id]{cursor:pointer}#crud-table-container table[data-managed-table="perjanjian_kinerja"] tbody tr[data-id]:hover{background:#f1f8fd!important}</style>');
+		$(document).off("click.sakipPkRow",selector).on("click.sakipPkRow",selector,e=>{
+			if(e.target.closest('button,a,input,select,[data-action]'))return;
+			const id=Number($(e.currentTarget).attr('data-id'));if(!id)return;
+			const path=`/sakip/perjanjian-kinerja?id=${encodeURIComponent(id)}`;
+			window.location.href=window.appUrl?window.appUrl(path):path;
+		});
+	}
+	async loadAgreementReadiness(){
+		const container=$("#crud-table-container");
+		if(!container.length)return;
+		let banner=container.find("[data-pk-list-readiness]");
+		if(!banner.length){banner=$('<div class="pk-list-readiness" data-pk-list-readiness></div>');container.prepend(banner);}
+		try{
+			const path="/sakip/perjanjian-kinerja/readiness";
+			const response=await fetch(window.appUrl?window.appUrl(path):path,{credentials:"same-origin"});
+			const result=await response.json();
+			if(!response.ok||!result.success)throw new Error(result.message||"Kesiapan data PK tidak dapat dimuat.");
+			const data=result.data||{},warnings=data.warnings||[];
+			const esc=value=>$("<span>").text(String(value??"")).html();
+			const counts=`IKU ${Number(data.ikuCount||0)} (${Number(data.finalizedIkuCount||0)} ditetapkan/reviu) · DPA ${Number(data.dpa?.rows||0)} rincian · DPPA ${Number(data.dppa?.rows||0)} rincian`;
+			const list=warnings.length?`<ul class="list">${warnings.map(item=>`<li>${esc(item)}</li>`).join("")}</ul>`:"";
+			banner.html(`<div class="ui ${warnings.length?"warning":"positive"} message"><div class="header">Kesiapan Perjanjian Kinerja ${esc(data.year||"")}</div><p>${esc(counts)}</p>${list}</div>`);
+		}catch(error){
+			banner.html($("<div class=\"ui negative message\">").text(error.message||"Kesiapan data PK tidak dapat dimuat."));
+		}
+	}
 	buildActionButtons(tbl){const base=super.buildActionButtons(tbl);const reportTypes=["iku_opd","perjanjian_kinerja_detail","pengukuran_kinerja","evaluasi_renja","evaluasi_renstra"];if(tbl==="pohon_kinerja")return `${base}<div class="ui right floated basic icon buttons" style="margin-top:10px;margin-right:8px"><button class="ui button" data-sakip-export="tree" title="PDF pohon kinerja bertingkat"><i class="sitemap icon"></i><i class="file pdf outline icon"></i></button></div>`;if(reportTypes.includes(tbl))return `${base}<div class="ui right floated basic icon buttons" style="margin-top:10px;margin-right:8px"><button class="ui button" data-sakip-export="report" title="PDF laporan dengan uraian lengkap"><i class="file pdf outline icon"></i></button></div>`;return base;}
-	renderLayout(){super.renderLayout();this.decorateDashboard('Referensi Daerah','Pusat data kode, organisasi, wilayah, rekening, dan klasifikasi yang dipakai lintas modul.','database','Data Terintegrasi');}
+	renderLayout(){super.renderLayout();if(this.state.tbl==='iku_opd'){this.decorateDashboard('Indikator Kinerja','Kelola IKU, IKK, indikator tambahan, aspek geografi-demografi, dan indikator lain yang bersumber dari Renstra OPD.','bullseye','SAKIP & Kinerja');return;}this.decorateDashboard('Referensi Daerah','Pusat data kode, organisasi, wilayah, rekening, dan klasifikasi yang dipakai lintas modul.','database','Data Terintegrasi');}
 	decorateDashboard(title,subtitle,icon,label){const box=$(this.container).find('.ui.container');box.find('h2').remove();box.prepend(`<section class="module-insight-hero"><div><small>${label}</small><h2><i class="${icon} icon"></i>${title}</h2><p>${subtitle}</p></div><div class="ui three tiny statistics"><div class="statistic"><div class="value">1</div><div class="label">Sumber data</div></div><div class="statistic"><div class="value"><i class="search icon"></i></div><div class="label">Pencarian</div></div><div class="statistic"><div class="value"><i class="shield icon"></i></div><div class="label">Scope OPD</div></div></div></section><div class="ui info message"><i class="info circle icon"></i>Gunakan pencarian global dan pilihan jumlah baris di taskbar. Perubahan kode referensi dapat berdampak pada dokumen turunan.</div>`);this.injectDashboardCss();}
 	injectDashboardCss(){if($('#moduleInsightCss').length)return;$('head').append('<style id="moduleInsightCss">.module-insight-hero{display:flex;justify-content:space-between;align-items:center;padding:22px;margin-bottom:14px;border-radius:16px;color:#fff;background:linear-gradient(135deg,#17324d,#2185d0);box-shadow:0 12px 30px rgba(23,50,77,.16)}.module-insight-hero h2{margin:4px 0}.module-insight-hero .statistics .value,.module-insight-hero .statistics .label{color:#fff!important}@media(max-width:760px){.module-insight-hero{display:block}.module-insight-hero .statistics{margin-top:15px!important}}</style>');}
 }

@@ -3,7 +3,7 @@
 /** Editable layouts for the process correspondence in the Type III document set. */
 final class SwakelolaCorrespondenceService
 {
-    private static function paragraph(string $text,string $align='left',bool $bold=false,int $size=11):array
+    private static function paragraph(string $text,string $align='justify',bool $bold=false,int $size=11):array
     {
         return ['type'=>'paragraph','text'=>$text,'align'=>$align,'style'=>$bold?['bold']:[],
             'word_format'=>['font'=>'Arial','size'=>$size,'line_height'=>1.15,'after'=>5]];

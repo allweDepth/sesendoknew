@@ -152,7 +152,12 @@ class KepegawaianController extends Controller
       foreach(array_merge(array_column($employees,'jabatan'),array_column(array_filter($rows,fn($r)=>in_array($r['kd_opd'],$employeeOpds,true)),'nama_jabatan'),array_column($jobRows,'jabatan'))as$name){$name=trim((string)$name);if($name!=='')$jobNames[mb_strtolower($name)]=$name;}
       natcasesort($jobNames);
       $region = $db->query('SELECT uraian FROM wilayah_neo WHERE kode=? AND is_deleted=0 LIMIT 1', [$u['kd_wilayah']])->fetch();
-      $officials = $db->query('SELECT * FROM pimpinan_wilayah_neo WHERE kd_wilayah=? AND tahun=?', [$u['kd_wilayah'], $u['tahun']])->fetchAll();
+      $officials = RegionalLeadershipService::officialsForYear(
+        $db,
+        (string)$u['kd_wilayah'],
+        (int)$u['tahun'],
+        date('Y-m-d')
+      );
       $titles = RegionalLeadershipService::titles($u['kd_wilayah'], $region['uraian'] ?? $u['kd_wilayah']);
       $rows = RegionalLeadershipService::merge($rows, $officials, $titles, $u['kd_opd'], ($u['type_user'] ?? '') === 'admin_wilayah');
       foreach ($rows as &$row) {

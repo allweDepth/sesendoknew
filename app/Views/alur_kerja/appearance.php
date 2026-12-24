@@ -63,18 +63,28 @@ $color = static function (string $key, string $label, bool $appearance = true) u
     <?php $numeric('opacity', 'Opasitas (%)', 0, 100, 1); ?>
     <div data-ak-field="corners"><?php $numeric('cornerRadius', 'Radius sudut (px)', 0, 48, 1); ?></div>
   </div>
+  <label class="ak-style-checks"><input type="checkbox" name="lineJumps" data-ak-appearance> Lompatan garis di persilangan</label>
   <div data-ak-field="shadow"><?php $choice('shadow', 'Bayangan', ['none'=>'Tanpa bayangan','soft'=>'Lembut','raised'=>'Timbul']); ?></div>
 </fieldset>
 <fieldset class="ak-inspector-section" data-ak-field="connectorStyle">
   <legend>Rute dan panah</legend>
   <?php $choice('routing', 'Rute konektor', ['imported'=>'Ikuti titik asli','straight'=>'Lurus','orthogonal'=>'Siku','rounded'=>'Siku membulat','curved'=>'Kurva']); ?>
   <div class="ak-property-grid">
-    <?php $choice('arrowEnds', 'Letak panah', ['auto'=>'Otomatis','none'=>'Tanpa panah','end'=>'Di tujuan','start'=>'Di sumber','both'=>'Kedua ujung']); ?>
-    <?php $choice('arrowShape', 'Bentuk panah', ['auto'=>'Otomatis','triangle'=>'Segitiga','open'=>'Terbuka','diamond'=>'Berlian','circle'=>'Lingkaran']); ?>
+    <?php $choice('arrowEnds', 'Ujung panah', ['auto'=>'Otomatis','none'=>'Tanpa panah','end'=>'Di tujuan','start'=>'Di sumber','both'=>'Kedua ujung']); ?>
+    <?php $choice('arrowPosition', 'Posisi panah', ['auto'=>'Otomatis','center'=>'Tengah sisi','edge'=>'Ikuti rute','corner'=>'Sudut','custom'=>'Khusus']); ?>
+  </div>
+  <div class="ak-property-grid" data-ak-field="arrowAnchor" hidden>
+    <?php $choice('arrowSide', 'Sisi tujuan', ['top'=>'Atas','right'=>'Kanan','bottom'=>'Bawah','left'=>'Kiri']); ?>
+    <?php $numeric('arrowFraction', 'Posisi sisi (%)', 0, 100, 1); ?>
+    <p class="ak-muted-help">Tarik pegangan panah pada diagram untuk memilih titik sambungan.</p>
+  </div>
+  <div class="ak-property-grid">
+    <?php $choice('arrowShape', 'Bentuk panah', ['auto'=>'Otomatis','triangle'=>'Segitiga','open'=>'Terbuka','stealth'=>'Stealth','diamond'=>'Berlian','circle'=>'Lingkaran','hexagon'=>'Heksagon','square'=>'Kotak']); ?>
     <?php $choice('arrowFill', 'Isi panah', ['auto'=>'Otomatis','transparent'=>'Transparan','solid'=>'Warna khusus']); ?>
     <?php $color('arrowColor', 'Warna isi panah'); ?>
-    <?php $choice('arrowOutline', 'Pola garis panah', ['auto'=>'Otomatis','solid'=>'Utuh','dash'=>'Putus-putus','none'=>'Tanpa garis']); ?>
+    <?php $choice('arrowOutline', 'Pola garis panah', ['auto'=>'Otomatis','solid'=>'Utuh','dash'=>'Putus-putus','dot'=>'Titik','none'=>'Tanpa garis']); ?>
     <?php $color('outlineColor', 'Warna garis panah'); ?>
+    <?php $numeric('arrowOutlineWidth', 'Ketebalan garis panah (px)', .5, 8, .1); ?>
     <?php $numeric('arrowSize', 'Ukuran panah (px)', 5, 28, 1); ?>
     <?php $numeric('labelOffset', 'Jarak label (px)', -80, 80, 1); ?>
   </div>

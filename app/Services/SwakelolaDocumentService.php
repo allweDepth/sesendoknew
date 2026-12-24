@@ -193,7 +193,7 @@ final class SwakelolaDocumentService
             } else {
                 // The configured official letterhead replaces source kop placeholders.
                 if (preg_match('/^\s*\[\s*Kop Surat[^\]]*\]\s*$/iu',$b['text'])) continue;
-                $align=in_array($b['align']??'', ['left','right','center','justify'], true)?$b['align']:'left';
+                $align=in_array($b['align']??'', ['left','right','center','justify'], true)?$b['align']:'justify';
                 $text=nl2br($escape($b['text']),false);
                 if(trim($b['text'])==='→')$text='<span style="font-family:dejavusans">→</span>';
                 if (in_array('italic',$b['style']??[],true)) $text='<i>'.$text.'</i>';

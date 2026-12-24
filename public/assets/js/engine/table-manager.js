@@ -422,6 +422,14 @@ AMBIL LIMIT TERBARU DARI NAVBAR
 </button>
     `;
 					break;
+				case "perjanjian_kinerja":
+    btnExtra = `
+        <button type="button" class="ui teal button"
+            data-action="open_sakip_pk" title="Kelola Perjanjian Kinerja">
+            <i class="folder open outline icon"></i>
+        </button>
+    `;
+    break;
 				default:
 					break;
 			}
@@ -685,6 +693,13 @@ AMBIL LIMIT TERBARU DARI NAVBAR
 
 			case "akta":
 				this.openAkta(id);
+				break;
+
+			case "open_sakip_pk":
+				if (id) {
+					const path = `/sakip/perjanjian-kinerja?id=${encodeURIComponent(id)}`;
+					window.location.href = window.appUrl ? window.appUrl(path) : path;
+				}
 				break;
 
 			// =====================================================

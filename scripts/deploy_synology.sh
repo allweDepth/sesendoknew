@@ -62,6 +62,7 @@ FILES=(
   config/README-database.md
   database/migrations/20261205_crud_history.php
   database/migrations/20261207_row_change_audit.php
+  database/migrations/20261224_sakip_pk_sections_and_budget_basis.php
   database/migrations/20261205_wallchat_encrypted_attachments.php
   database/migrations/20261205_wallchat_calls.php
   database/migrations/20261205_wallchat_expiry.php

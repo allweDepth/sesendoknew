@@ -388,6 +388,15 @@
       document.body.dataset.workspaceStyle = ['pasangkayu', 'pesisir', 'classic'].includes(style) ? style : 'pesisir';
     } catch (_) {}
   </script>
+  <script src="<?= asset_url('/assets/vendor/jquery/jquery.min.js') ?>"></script>
+  <script src="<?= asset_url('/assets/vendor/fomantic-ui/semantic.min.js') ?>"></script>
+  <script>
+    $.fn.calendar.settings.context = 'body';
+    $.extend($.fn.calendar.settings.popupOptions, {
+      context: 'body', boundary: window, position: 'bottom left',
+      prefer: 'opposite', lastResort: 'bottom left', hideOnScroll: true
+    });
+  </script>
 
   <?php if (!isset($_SESSION['user'])) {
     header('Location: ' . app_url('/'));
@@ -468,16 +477,6 @@
     window.app.user = <?= json_encode(Auth::scopedUser(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
   </script>
   <!-- LIBRARY -->
-  <script src="<?= asset_url('/assets/vendor/jquery/jquery.min.js') ?>"></script>
-  <script src="<?= asset_url('/assets/vendor/fomantic-ui/semantic.min.js') ?>"></script>
-  <script>
-    // Keep Fomantic calendar popups outside horizontally scrolling tables and flyouts.
-    $.fn.calendar.settings.context = 'body';
-    $.extend($.fn.calendar.settings.popupOptions, {
-      context: 'body', boundary: window, position: 'bottom left',
-      prefer: 'opposite', lastResort: 'bottom left', hideOnScroll: true
-    });
-  </script>
   <script>
     window.APP_BASE_PATH = <?= json_encode(APP_BASE_PATH) ?>;
     window.appUrl = function(path) {

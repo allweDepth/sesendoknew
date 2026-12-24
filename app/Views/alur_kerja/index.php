@@ -47,7 +47,7 @@ $token = $escape($_SESSION['csrf_token']);
           <div class="ui mini basic icon buttons" aria-label="Aksi alur kerja">
             <a class="ui button" href="<?= $base ?>?id=<?= $id ?>&amp;mode=buka" title="Buka .bpm" aria-label="Buka .bpm"><i class="folder open outline icon" aria-hidden="true"></i></a>
             <?php if ($canEdit): ?>
-            <a class="ui blue button" href="<?= $base ?>?id=<?= $id ?>" title="Edit" aria-label="Edit"><i class="edit icon" aria-hidden="true"></i></a>
+            <a class="ui blue button" data-spa="server" href="<?= $base ?>?id=<?= $id ?>" title="Edit" aria-label="Edit"><i class="edit icon" aria-hidden="true"></i></a>
             <?php endif; ?>
             <a class="ui button" href="<?= $base ?>/ekspor?id=<?= $id ?>" title="Ekspor .bpm" aria-label="Ekspor .bpm"><i class="download icon" aria-hidden="true"></i></a>
             <a class="ui green button" href="<?= $base ?>/ekspor?id=<?= $id ?>&amp;format=xlsx" title="Ekspor Excel (.xlsx)" aria-label="Ekspor Excel (.xlsx)"><i class="file excel outline icon" aria-hidden="true"></i></a>

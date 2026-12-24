@@ -1,8 +1,14 @@
+<?php
+require_once __DIR__.'/../../Services/OfficialLetterheadPdfService.php';
+$identityUser=$_SESSION['user']??[];
+$regionalLogo=OfficialLetterheadPdfService::regionalLogoPublicPath($identityUser);
+$regionalName=trim((string)($identityUser['nama_pemda']??$identityUser['nama_wilayah']??'Portal Pemerintah Daerah'));
+?>
 <header class="portal-header">
   <nav class="ui container public-nav" aria-label="Navigasi utama">
     <a href="<?= $escape($pageUrl('home')) ?>" class="brand">
-      <img src="<?= app_url('/assets/img/umum/logo.png') ?>" alt="" width="40" height="43">
-      <span><b>seSendok</b><small>Kabupaten Pasangkayu</small></span>
+      <?php if($regionalLogo): ?><img src="<?= app_url('/'.$regionalLogo) ?>" alt="Lambang wilayah" width="40" height="43"><?php endif; ?>
+      <span><b>seSendok</b><small><?= $escape($regionalName) ?></small></span>
     </a>
     <div class="public-links" id="public-navigation">
       <?php foreach ($pages as $type => [, $name]): ?>

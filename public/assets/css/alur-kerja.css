@@ -150,6 +150,8 @@
 .ak-viewport svg.ak-dragging { cursor: grabbing; touch-action: none; }
 .ak-viewport svg.ak-place { cursor: crosshair; }
 .ak-viewport [data-ak-node] { cursor: pointer; touch-action: none; }
+.ak-viewport [data-ak-arrow-handle] { cursor: grab; touch-action: none; }
+.ak-viewport [data-ak-arrow-handle]:active { cursor: grabbing; }
 .ak-viewport svg text { pointer-events: none; font: 13px system-ui, sans-serif; fill: #192c42; }
 .ak-viewport svg .ak-band-label { font-weight: 650; }
 .ak-properties {

@@ -18,17 +18,20 @@ final class WorkflowAppearance
         'listStyle' => ['none', 'bullets', 'dashes', 'numbers', 'letters'],
         'shadow' => ['none', 'soft', 'raised'],
         'arrowFill' => ['auto', 'transparent', 'solid'],
-        'arrowOutline' => ['auto', 'solid', 'dash', 'none'],
+        'arrowOutline' => ['auto', 'solid', 'dash', 'dot', 'none'],
         'arrowEnds' => ['auto', 'none', 'end', 'start', 'both'],
-        'arrowShape' => ['auto', 'triangle', 'open', 'diamond', 'circle'],
+        'arrowPosition' => ['auto', 'center', 'edge', 'corner', 'custom'],
+        'arrowSide' => ['top', 'right', 'bottom', 'left'],
+        'arrowShape' => ['auto', 'triangle', 'open', 'stealth', 'diamond', 'circle', 'hexagon', 'square'],
     ];
     private const NUMBERS = [
         'fontSize' => [6, 72], 'lineSpacing' => [1, 2.5], 'strokeWidth' => [0.5, 12],
         'opacity' => [0, 100], 'cornerRadius' => [0, 48], 'gradientAngle' => [0, 360],
-        'arrowSize' => [5, 28], 'labelOffset' => [-80, 80],
+        'arrowSize' => [5, 28], 'arrowOutlineWidth' => [0.5, 8], 'arrowFraction' => [0, 100],
+        'labelOffset' => [-80, 80],
     ];
     private const COLORS = ['textColor', 'gradientColor', 'arrowColor', 'outlineColor'];
-    private const FLAGS = ['bold', 'italic', 'underline', 'strike', 'wrapText', 'autoContrast'];
+    private const FLAGS = ['bold', 'italic', 'underline', 'strike', 'wrapText', 'autoContrast', 'lineJumps'];
 
     private static function child(?DOMElement $parent, string $name): ?DOMElement
     {

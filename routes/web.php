@@ -173,6 +173,11 @@ return [
   '/sakip/alur-kerja/tempel' => ['AlurKerjaController', 'paste'],
   '/sakip/export_pdf' => ['SakipController', 'exportPdf'],
   '/sakip/pohon_kinerja_pdf' => ['SakipController', 'performanceTreePdf'],
+  '/sakip/perjanjian_kinerja_pdf' => ['SakipController', 'perjanjianKinerjaPdf'],
+  '/sakip/perjanjian-kinerja' => ['SakipController', 'agreementWorkspace'],
+  '/sakip/perjanjian-kinerja/data' => ['SakipController', 'agreementWorkspaceData'],
+  '/sakip/perjanjian-kinerja/readiness' => ['SakipController', 'agreementReadiness'],
+  '/sakip/perjanjian-kinerja/mutate' => ['SakipController', 'agreementWorkspaceMutate'],
 
   /*
     |--------------------------------------------------------------------------

@@ -34,6 +34,7 @@ final class AlurKerjaController extends Controller
     $rows = [];
     $row = null;
     $canvases = [];
+    $performanceTreeNodes = [];
     if ($scope && $id) {
       $row = $this->find($id, $scope);
       if (!$row) {
@@ -41,6 +42,13 @@ final class AlurKerjaController extends Controller
         $flash = ['error', 'Alur kerja tidak ditemukan pada wilayah, OPD, dan tahun aktif.'];
       } else {
         $canvases = BizagiWorkflow::read($row['model'], true);
+        $performanceTreeNodes = DB::getInstance()->query(
+          'SELECT id, kode_kinerja, uraian_kinerja, jenjang
+          FROM pohon_kinerja_neo
+          WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND is_deleted=0
+          ORDER BY parent_id, kode_kinerja, id',
+          $scope
+        )->fetchAll();
         unset($row['model']);
       }
     } elseif ($scope) {
@@ -48,7 +56,7 @@ final class AlurKerjaController extends Controller
         FROM sakip_alur_kerja_neo WHERE '.self::SCOPE.' ORDER BY id DESC', $scope)->fetchAll();
     }
     $this->view($row ? 'alur_kerja/editor' : 'alur_kerja/index',
-      compact('scope', 'canEdit', 'canManage', 'rows', 'row', 'canvases', 'flash', 'clipboard'));
+      compact('scope', 'canEdit', 'canManage', 'rows', 'row', 'canvases', 'performanceTreeNodes', 'flash', 'clipboard'));
   }
 
   public function save(): void
@@ -82,6 +90,7 @@ final class AlurKerjaController extends Controller
       if (!is_array($changes)) throw new InvalidArgumentException('Perubahan diagram tidak valid.');
       $replace = isset($_POST['replace']);
       if ($replace && $changes) throw new InvalidArgumentException('Simpan perubahan kanvas sebelum mengganti berkas BPM.');
+      if (!$replace) $this->validatePerformanceTreeLinks($changes);
       $archive = $replace ? $this->uploadedModel() : BizagiWorkflow::patch($row['model'], $changes);
       $updated = DB::getInstance()->query('UPDATE sakip_alur_kerja_neo
         SET nama=?, deskripsi=?, model=?, versi=versi+1, username_update=?, tgl_update=CURRENT_TIMESTAMP
@@ -93,7 +102,8 @@ final class AlurKerjaController extends Controller
       }
       $view = $_POST['canvas'] ?? '';
       if (is_string($view) && preg_match('/^\d{1,3}:\d{1,3}$/D', $view)) $target .= '&diagram='.rawurlencode($view);
-      $this->finish('success', $replace ? 'Berkas BPM diperbarui.' : 'Alur kerja disimpan.', $target);
+      $this->finish('success', $replace ? 'Berkas BPM diperbarui.' : 'Alur kerja disimpan.',
+        $target, 200, ['version' => $version + 1]);
     } catch (InvalidArgumentException | JsonException $e) {
       $this->finish('error', $e instanceof JsonException ? 'Perubahan diagram tidak valid.' : $e->getMessage(),
         self::URL.($id ? '?id='.$id : ''), 422);
@@ -194,6 +204,39 @@ final class AlurKerjaController extends Controller
     return DB::getInstance()->query("SELECT $fields FROM sakip_alur_kerja_neo WHERE id=? AND ".self::SCOPE, [$id, ...$scope])->fetch() ?: null;
   }
 
+  private function validatePerformanceTreeLinks(array $changes): void
+  {
+    $ids = [];
+    foreach ($changes as $views) {
+      if (!is_array($views)) continue;
+      foreach ($views as $operations) {
+        if (!is_array($operations)) continue;
+        foreach ($operations as $operation) {
+          if (!is_array($operation) || ($operation['action'] ?? '') !== 'properties'
+            || !array_key_exists('performanceTreeId', $operation)) continue;
+          $value = $operation['performanceTreeId'];
+          if ($value === '' || $value === null) continue;
+          if ((!is_int($value) && !is_string($value))
+            || !preg_match('/^[1-9]\d{0,17}$/D', (string)$value)) {
+            throw new InvalidArgumentException('Tautan Pohon Kinerja tidak valid.');
+          }
+          $ids[(int)$value] = true;
+        }
+      }
+    }
+    if (!$ids) return;
+    $values = array_keys($ids);
+    $placeholders = implode(',', array_fill(0, count($values), '?'));
+    $found = DB::getInstance()->query(
+      "SELECT id FROM pohon_kinerja_neo
+      WHERE id IN ($placeholders) AND kd_wilayah=? AND kd_opd=? AND tahun=? AND is_deleted=0",
+      [...$values, ...$this->scope]
+    )->fetchAll();
+    if (count($found) !== count($values)) {
+      throw new InvalidArgumentException('Pilih item Pohon Kinerja yang tersedia pada OPD dan tahun aktif.');
+    }
+  }
+
   private function accountSignature(): array
   {
     $user = Auth::user();
@@ -228,13 +271,13 @@ final class AlurKerjaController extends Controller
     exit;
   }
 
-  private function finish(string $kind, string $message, string $path, int $status = 200): void
+  private function finish(string $kind, string $message, string $path, int $status = 200, array $extra = []): void
   {
     $url = app_url($path);
     if ($this->isAjax()) {
       http_response_code($status);
       header('Content-Type: application/json; charset=UTF-8');
-      echo json_encode(['success' => $kind === 'success', 'message' => $message, 'url' => $url], JSON_UNESCAPED_UNICODE);
+      echo json_encode(['success' => $kind === 'success', 'message' => $message, 'url' => $url] + $extra, JSON_UNESCAPED_UNICODE);
       return;
     }
     $_SESSION['alur_kerja_flash'] = [$kind, $message];

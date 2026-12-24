@@ -5,6 +5,7 @@ require_once __DIR__ . '/PdfTemplateService.php';
 require_once __DIR__ . '/PageSetupService.php';
 require_once __DIR__ . '/TataNaskahPdfRenderer.php';
 require_once __DIR__ . '/../Core/DB.php';
+require_once __DIR__ . '/OfficialLetterheadPdfService.php';
 
 class PdfService
 {
@@ -163,10 +164,12 @@ class PdfService
     // =====================================================
     // RENDER TEMPLATE
     // =====================================================
+    $letterheadUser=$_SESSION['user']??[];
+    foreach(['kd_wilayah','kd_opd','tahun'] as $field)if(isset($naskah[$field]))$letterheadUser[$field]=$naskah[$field];
+    $logo=OfficialLetterheadPdfService::regionalLogoPath($letterheadUser);
     $tpl = new PdfTemplateService($setup);
-    $logo = __DIR__.'/../../public/assets/img/umum/logo.png';
-    if($isDecision)$tpl->renderOfficial($pdf, $naskah, $schemaData, $strukturData, is_file($logo)?$logo:null);
-    else (new TataNaskahPdfRenderer())->render($pdf,$naskah,$schemaData,$strukturData,$setup,is_file($logo)?$logo:null);
+    if($isDecision)$tpl->renderOfficial($pdf, $naskah, $schemaData, $strukturData, $logo);
+    else (new TataNaskahPdfRenderer())->render($pdf,$naskah,$schemaData,$strukturData,$setup,$logo);
 
     return $pdf->Output('', 'S');
   }

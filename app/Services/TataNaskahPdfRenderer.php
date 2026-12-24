@@ -2,6 +2,7 @@
 
 require_once __DIR__.'/TataNaskahFormatService.php';
 require_once __DIR__.'/PdfTemplateService.php';
+require_once __DIR__.'/OfficialLetterheadPdfService.php';
 
 /** Native TCPDF layouts based on the annex of Permendagri 1/2023; never imports PDF pages. */
 final class TataNaskahPdfRenderer
@@ -100,13 +101,15 @@ final class TataNaskahPdfRenderer
     }
     private function letterhead(?string $logo):void
     {
-        $u=$_SESSION['user']??[];$k=[];
-        try{$k=DB::getInstance()->query('SELECT * FROM kop_surat_neo WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND aktif=1 AND is_deleted=0 ORDER BY id DESC LIMIT 1',[$this->header['kd_wilayah'],$this->header['kd_opd'],$this->header['tahun']])->fetch()?:[];}catch(Throwable){}
+        $u=$_SESSION['user']??[];
+        foreach(['kd_wilayah','kd_opd','tahun'] as $field)if(isset($this->header[$field]))$u[$field]=$this->header[$field];
+        $k=OfficialLetterheadPdfService::settings($u);
         $y=$this->pdf->GetY();$height=0;
-        if(!empty($k['gunakan_gambar_kop'])&&!empty($k['gambar_kop'])){
-            $path=dirname(__DIR__,2).'/'.ltrim($k['gambar_kop'],'/');if(is_file($path)){$size=getimagesize($path);$height=$size?$this->width*$size[1]/$size[0]:30;$height=min(45,$height);$this->image($path,$this->left,$y,$this->width,$height);$this->pdf->SetY($y+$height+12);return;}
+        $full=OfficialLetterheadPdfService::imagePath((string)($k['gambar_kop']??''));
+        if(!empty($k['gunakan_gambar_kop'])&&$full){
+            $size=getimagesize($full);$height=$size?$this->width*$size[1]/$size[0]:30;$height=min(45,$height);$this->image($full,$this->left,$y,$this->width,$height);$this->pdf->SetY($y+$height+12);return;
         }
-        $logos=[];foreach(['logo_kiri','logo_kanan'] as $side){$path=empty($k[$side])?'':dirname(__DIR__,2).'/'.ltrim($k[$side],'/');$logos[$side]=is_file($path)?$path:null;}
+        $logos=[];foreach(['logo_kiri','logo_kanan'] as $side)$logos[$side]=OfficialLetterheadPdfService::imagePath((string)($k[$side]??''));
         $logos['logo_kiri']=$logos['logo_kiri']?:$logo;$sz=21;
         if($logos['logo_kiri'])$this->image($logos['logo_kiri'],$this->left,$y,$sz,$sz);
         if($logos['logo_kanan'])$this->image($logos['logo_kanan'],$this->left+$this->width-$sz,$y,$sz,$sz);

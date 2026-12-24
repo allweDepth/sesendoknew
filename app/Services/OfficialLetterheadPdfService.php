@@ -24,11 +24,37 @@ final class OfficialLetterheadPdfService
             if($org)$kop=['nama_opd'=>$org['uraian'],'alamat'=>$org['alamat']??''];
         }
         if(!self::imagePath($kop['logo_kiri']??'')&&empty($kop['gunakan_gambar_kop'])){
-            $region=$db->query('SELECT logo FROM wilayah_neo WHERE kode=? AND is_deleted=0 LIMIT 1',[$user['kd_wilayah']??''])->fetch();
-            if(self::imagePath($region['logo']??''))$kop['logo_kiri']=$region['logo'];
-            elseif(($user['kd_wilayah']??'')==='76.01')$kop['logo_kiri']='public/assets/img/umum/logo.png';
+            $regionLogo=self::regionalLogoValue($user);
+            if($regionLogo)$kop['logo_kiri']=$regionLogo;
         }
         return $kop;
+    }
+
+    public static function regionalLogoPath(array $user):?string
+    {
+        $logo=self::regionalLogoValue($user);
+        return $logo?self::imagePath($logo):null;
+    }
+
+    public static function regionalLogoPublicPath(array $user):?string
+    {
+        $logo=self::regionalLogoValue($user);
+        if(!$logo)return null;
+        $public=realpath(dirname(__DIR__,2).'/public');
+        if(!$public)return null;
+        $relative=preg_replace('#^public/#','',ltrim($logo,'/'));
+        $file=realpath($public.'/'.$relative);
+        if(!$file||!str_starts_with($file,$public.DIRECTORY_SEPARATOR)||!is_file($file)||!is_readable($file))return null;
+        return str_replace(DIRECTORY_SEPARATOR,'/',substr($file,strlen($public)+1));
+    }
+
+    private static function regionalLogoValue(array $user):?string
+    {
+        $wilayah=(string)($user['kd_wilayah']??'');
+        if($wilayah==='')return null;
+        $region=DB::getInstance()->query('SELECT logo FROM wilayah_neo WHERE kode=? AND is_deleted=0 LIMIT 1',[$wilayah])->fetch();
+        $logo=trim((string)($region['logo']??''));
+        return $logo!==''&&self::imagePath($logo)?$logo:null;
     }
 
     public static function imagePath(string $path):?string

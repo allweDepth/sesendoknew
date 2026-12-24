@@ -10,11 +10,21 @@ $db=DB::getInstance();
 $wilayah='76.01'; $opd='1.03.0.00.0.00.01.0000'; $actor='SEED_PUPR_DOC_2025_2026';
 $paguTotal=241474151501.00;
 $number=static function($v):float { $v=trim((string)$v); return $v===''?0.0:(float)str_replace(',','.',str_replace('.','',$v)); };
+$target2025ByCode=[];
+foreach(require __DIR__.'/../database/seeds/pupr_renstra_indicator_catalog.php' as $indicator)$target2025ByCode[$indicator['kode']]=$indicator['target_2025'];
 $targetFor=static function(array $pdfRow,int $year)use($number):float {
   $targets=$pdfRow['detail']['targets']??[];
   return $number($targets[$year===2025?0:1]??0);
 };
-$iku2025=['IKU-01'=>3.45,'IKU-02'=>21.15,'IKU-03'=>90,'IKU-04'=>0.31,'IKU-05'=>2,'IKU-06'=>100,'IKU-07'=>62.57];
+$sectionsByIndicatorType=[
+  'utama'=>'utama',
+  'kunci'=>'ikk',
+  'tambahan'=>'indikator_tambahan',
+  'geografi'=>'geografi',
+  'demografi'=>'demografi',
+  'geografi_demografi'=>'geografi_demografi',
+  'lainnya'=>'lainnya',
+];
 
 $renstra=$db->query('SELECT id FROM renstra_neo WHERE kd_wilayah=? AND kd_opd=? AND is_deleted=0 ORDER BY id DESC LIMIT 1',[$wilayah,$opd])->fetch();
 if(!$renstra) throw new RuntimeException('Renstra PUPR aktif tidak ditemukan. Jalankan importer Renstra lebih dahulu.');
@@ -74,16 +84,40 @@ try {
   }
 
   $ikus=$db->query('SELECT * FROM iku_opd_neo WHERE kd_wilayah=? AND kd_opd=? AND renstra_id=? AND is_deleted=0 ORDER BY kode_iku',[$wilayah,$opd,$renstraId])->fetchAll();
+  foreach($ikus as $iku)if(!isset($sectionsByIndicatorType[$iku['jenis_indikator']??'utama']))throw new RuntimeException('Jenis indikator Renstra tidak dikenal: '.($iku['jenis_indikator']??''));
+  $treeResponsibility=[];
+  foreach([2025,2026] as $treeYear){
+    $effectiveDate=$treeYear.'-12-31';
+    $treeResponsibility[$treeYear]=$db->query("SELECT s.id,s.pegawai_id
+      FROM struktur_jabatan_opd_neo s
+      WHERE s.kd_wilayah=? AND s.kd_opd=? AND s.tahun=? AND s.is_deleted=0
+        AND s.status_jabatan='AKTIF' AND s.berlaku_mulai<=?
+        AND (s.berlaku_sampai IS NULL OR s.berlaku_sampai>=?)
+      ORDER BY (s.parent_id IS NULL) DESC,
+        (LOWER(s.nama_jabatan) REGEXP 'kepala|direktur|camat|sekretaris daerah') DESC,
+        s.urutan,s.id LIMIT 1",[$wilayah,$opd,$treeYear,$effectiveDate,$effectiveDate])->fetch()?:null;
+  }
   foreach([2025,2026] as $year){
     $pk=(int)$db->insert('perjanjian_kinerja_neo',['kd_wilayah'=>$wilayah,'kd_opd'=>$opd,'tahun'=>$year,'nomor_dokumen'=>'DUMMY/PK-PUPR/'.$year,'tanggal_dokumen'=>$year.'-01-02','jenis'=>'awal','pihak_pertama_pegawai_id'=>1,'pihak_pertama_jabatan'=>'Kepala Dinas PUPR','pihak_kedua_pegawai_id'=>2,'pihak_kedua_jabatan'=>'Atasan Langsung','dasar_dokumen'=>'Renstra PUPR 2025-2030 dan Renja '.$year,'status'=>'draft','keterangan'=>'Dataset contoh; pejabat dan nomor wajib diverifikasi','username_insert'=>$actor,'is_deleted'=>0]);
     $fallbackTree=null;
     foreach($ikus as $i=>$iku){
-      $target=$year===2025?($iku2025[$iku['kode_iku']]??0):(float)$iku['target_t1'];
-      $tree=(int)$db->insert('pohon_kinerja_neo',['kd_wilayah'=>$wilayah,'kd_opd'=>$opd,'renstra_id'=>$renstraId,'tahun'=>$year,'kode_kinerja'=>$iku['kode_iku'].'-'.$year,'uraian_kinerja'=>'Meningkatkan '.$iku['nama_indikator'],'jenjang'=>'strategis','jenis_kinerja'=>'outcome','iku_id'=>$iku['id'],'indikator'=>$iku['nama_indikator'],'satuan'=>$iku['satuan'],'target'=>$target,'penanggung_jawab_pegawai_id'=>1,'sumber_ref'=>$iku['program_renstra_id']?'program_renstra':'sasaran_renstra','sumber_id'=>$iku['program_renstra_id']?:$iku['sasaran_renstra_id'],'hubungan_sebab_akibat'=>'Capaian program dan subkegiatan mendukung IKU OPD','status'=>'draft','keterangan'=>'Pohon kinerja contoh terhubung IKU','username_insert'=>$actor,'is_deleted'=>0]);
-      if($fallbackTree===null)$fallbackTree=$tree;
-      if($iku['program_renstra_id'])$db->query('UPDATE renja_sub_kegiatan_kinerja_neo rk JOIN sub_kegiatan_renstra_neo sk ON sk.id=rk.sub_kegiatan_renstra_id JOIN kegiatan_renstra_neo k ON k.id=sk.kegiatan_renstra_id SET rk.pohon_kinerja_id=? WHERE rk.kd_wilayah=? AND rk.kd_opd=? AND rk.tahun=? AND k.program_id=?',[$tree,$wilayah,$opd,$year,$iku['program_renstra_id']]);
-      $programBudget=$iku['program_renstra_id']?(float)$db->query('SELECT COALESCE(SUM(sk.anggaran_t1),0) total FROM sub_kegiatan_renstra_neo sk JOIN kegiatan_renstra_neo k ON k.id=sk.kegiatan_renstra_id WHERE k.program_id=? AND sk.is_deleted=0',[$iku['program_renstra_id']])->fetch()['total']:$paguTotal;
-      $detail=(int)$db->insert('perjanjian_kinerja_detail_neo',['perjanjian_kinerja_id'=>$pk,'kd_wilayah'=>$wilayah,'kd_opd'=>$opd,'tahun'=>$year,'nomor_urut'=>$i+1,'pohon_kinerja_id'=>$tree,'iku_id'=>$iku['id'],'sasaran_kinerja'=>'Meningkatnya kualitas dan cakupan layanan infrastruktur dasar','indikator_kinerja'=>$iku['nama_indikator'],'satuan'=>$iku['satuan'],'target'=>$target,'program_kegiatan'=>'Program Renstra terkait IKU','anggaran'=>$programBudget,'sumber_anggaran'=>'dpa','keterangan'=>'Dataset contoh terhubung IKU dan DPA','username_insert'=>$actor,'is_deleted'=>0]);
+      $indicatorType=(string)($iku['jenis_indikator']??'utama');
+      $section=$sectionsByIndicatorType[$indicatorType];
+      $target=$year===2025?(float)($target2025ByCode[$iku['kode_iku']]??0):(float)$iku['target_t1'];
+      $treeOwner=$treeResponsibility[$year]??null;
+      $tree=null;
+      if($indicatorType==='utama'){
+        $tree=(int)$db->insert('pohon_kinerja_neo',['kd_wilayah'=>$wilayah,'kd_opd'=>$opd,'renstra_id'=>$renstraId,'tahun'=>$year,'kode_kinerja'=>$iku['kode_iku'].'-'.$year,'uraian_kinerja'=>'Meningkatkan '.$iku['nama_indikator'],'jenjang'=>'strategis','jenis_kinerja'=>'outcome','iku_id'=>$iku['id'],'indikator'=>$iku['nama_indikator'],'satuan'=>$iku['satuan'],'target'=>$target,'penanggung_jawab_pegawai_id'=>$treeOwner['pegawai_id']??null,'penanggung_jawab_struktur_id'=>$treeOwner['id']??null,'sumber_ref'=>$iku['program_renstra_id']?'program_renstra':'sasaran_renstra','sumber_id'=>$iku['program_renstra_id']?:$iku['sasaran_renstra_id'],'hubungan_sebab_akibat'=>'Capaian program dan subkegiatan mendukung IKU OPD','status'=>'draft','keterangan'=>'Pohon kinerja contoh terhubung IKU','username_insert'=>$actor,'is_deleted'=>0]);
+        if($fallbackTree===null)$fallbackTree=$tree;
+        if($iku['program_renstra_id'])$db->query('UPDATE renja_sub_kegiatan_kinerja_neo rk JOIN sub_kegiatan_renstra_neo sk ON sk.id=rk.sub_kegiatan_renstra_id JOIN kegiatan_renstra_neo k ON k.id=sk.kegiatan_renstra_id SET rk.pohon_kinerja_id=? WHERE rk.kd_wilayah=? AND rk.kd_opd=? AND rk.tahun=? AND k.program_id=?',[$tree,$wilayah,$opd,$year,$iku['program_renstra_id']]);
+      }
+      $programBudget=0.0;
+      if($iku['program_renstra_id']){
+        $programBudget=(float)$db->query('SELECT COALESCE(SUM(sk.anggaran_t1),0) total FROM sub_kegiatan_renstra_neo sk JOIN kegiatan_renstra_neo k ON k.id=sk.kegiatan_renstra_id WHERE k.program_id=? AND sk.is_deleted=0',[$iku['program_renstra_id']])->fetch()['total'];
+      }elseif($indicatorType==='utama'){
+        $programBudget=$paguTotal;
+      }
+      $detail=(int)$db->insert('perjanjian_kinerja_detail_neo',['perjanjian_kinerja_id'=>$pk,'kd_wilayah'=>$wilayah,'kd_opd'=>$opd,'tahun'=>$year,'nomor_urut'=>$i+1,'bagian'=>$section,'pohon_kinerja_id'=>$tree,'iku_id'=>$iku['id'],'sasaran_kinerja'=>'Meningkatnya kualitas dan cakupan layanan infrastruktur dasar','indikator_kinerja'=>$iku['nama_indikator'],'satuan'=>$iku['satuan'],'target'=>$target,'program_kegiatan'=>$programBudget>0?'Program Renstra terkait indikator':'','anggaran'=>$programBudget,'sumber_anggaran'=>'dpa','keterangan'=>'Target dan jenis indikator bersumber dari Renstra','username_insert'=>$actor,'is_deleted'=>0]);
       for($q=1;$q<=4;$q++)$db->insert('pengukuran_kinerja_neo',['kd_wilayah'=>$wilayah,'kd_opd'=>$opd,'tahun'=>$year,'perjanjian_kinerja_detail_id'=>$detail,'periode'=>'triwulanan','nomor_periode'=>$q,'target_periode'=>$target/4,'realisasi_periode'=>0,'realisasi_kumulatif'=>0,'capaian_persen'=>0,'analisis_capaian'=>'Belum ada realisasi; data awal contoh','kendala'=>'Belum diisi','tindak_lanjut'=>'Diisi OPD saat pengukuran','status'=>'draft','username_insert'=>$actor,'is_deleted'=>0]);
       $db->insert('evaluasi_renstra_neo',['kd_wilayah'=>$wilayah,'kd_opd'=>$opd,'renstra_id'=>$renstraId,'tahun_evaluasi'=>$year,'jenis_evaluasi'=>'tahunan','iku_id'=>$iku['id'],'indikator'=>$iku['nama_indikator'],'satuan'=>$iku['satuan'],'target_tahunan'=>$target,'target_kumulatif'=>$target,'realisasi_tahunan'=>0,'realisasi_kumulatif'=>0,'capaian_persen'=>0,'pagu_anggaran'=>$programBudget,'realisasi_anggaran'=>0,'faktor_pendorong'=>'Belum diisi','faktor_penghambat'=>'Belum diisi','tindak_lanjut'=>'Diisi pada evaluasi tahunan','rekomendasi_reviu'=>'Belum dievaluasi','status'=>'draft','username_insert'=>$actor,'is_deleted'=>0]);
     }

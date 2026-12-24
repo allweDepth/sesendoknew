@@ -1,6 +1,8 @@
 <?php
 require_once __DIR__ . '/../Core/DB.php';
 require_once __DIR__ . '/PageSetupService.php';
+require_once __DIR__ . '/RegionalLeadershipService.php';
+require_once __DIR__ . '/OfficialLetterheadPdfService.php';
 
 /** Laporan resmi SAKIP dengan seluruh foreign key diterjemahkan menjadi uraian. */
 class SakipReportService
@@ -30,29 +32,844 @@ class SakipReportService
     {
         [$wilayah,$opd,$year]=$this->scope();
         $ikus=$this->db->query('SELECT id,kode_iku,nama_indikator,satuan,target_akhir FROM iku_opd_neo WHERE kd_wilayah=? AND kd_opd=? AND is_deleted=0 ORDER BY kode_iku',[$wilayah,$opd])->fetchAll();
-        $nodes=$this->db->query('SELECT p.*,COALESCE(a.nama,CAST(p.penanggung_jawab_pegawai_id AS CHAR),"-") penanggung_jawab FROM pohon_kinerja_neo p LEFT JOIN db_asn_pemda_neo a ON a.id=p.penanggung_jawab_pegawai_id AND a.is_deleted=0 WHERE p.kd_wilayah=? AND p.kd_opd=? AND p.tahun=? AND p.is_deleted=0 ORDER BY p.parent_id,p.id',[$wilayah,$opd,$year])->fetchAll();
+        $effectiveDate=$year.'-12-31';
+        $nodes=$this->db->query(
+            "SELECT p.*,
+                COALESCE(
+                    NULLIF(TRIM(CONCAT_WS(' ',NULLIF(TRIM(assigned_asn.gelar_depan),''),NULLIF(TRIM(assigned_asn.nama),''),NULLIF(TRIM(assigned_asn.gelar),''))),''),
+                    CASE WHEN p.jenjang='strategis' THEN NULLIF(TRIM(CONCAT_WS(' ',NULLIF(TRIM(head_asn.gelar_depan),''),NULLIF(TRIM(head_asn.nama),''),NULLIF(TRIM(head_asn.gelar),''))),'') END,
+                    NULLIF(TRIM(CONCAT_WS(' ',NULLIF(TRIM(legacy_asn.gelar_depan),''),NULLIF(TRIM(legacy_asn.nama),''),NULLIF(TRIM(legacy_asn.gelar),''))),''),
+                    '-'
+                ) penanggung_jawab
+            FROM pohon_kinerja_neo p
+            LEFT JOIN (
+                SELECT s.id,s.pegawai_id
+                FROM struktur_jabatan_opd_neo s
+                WHERE s.kd_wilayah=? AND s.kd_opd=? AND s.tahun=? AND s.is_deleted=0
+                    AND s.status_jabatan='AKTIF' AND s.berlaku_mulai<=?
+                    AND (s.berlaku_sampai IS NULL OR s.berlaku_sampai>=?)
+                ORDER BY (s.parent_id IS NULL) DESC,
+                    (LOWER(s.nama_jabatan) REGEXP 'kepala|direktur|camat|sekretaris daerah') DESC,
+                    s.urutan,s.id
+                LIMIT 1
+            ) head ON 1=1
+            LEFT JOIN db_asn_pemda_neo head_asn
+                ON head_asn.id=head.pegawai_id AND head_asn.is_deleted=0
+                    AND head_asn.disable=0 AND COALESCE(head_asn.aktif,1)=1
+            LEFT JOIN struktur_jabatan_opd_neo assigned
+                ON assigned.id=p.penanggung_jawab_struktur_id
+                    AND assigned.kd_wilayah=p.kd_wilayah AND assigned.kd_opd=p.kd_opd
+                    AND assigned.tahun=p.tahun AND assigned.is_deleted=0
+                    AND assigned.status_jabatan='AKTIF' AND assigned.berlaku_mulai<=?
+                    AND (assigned.berlaku_sampai IS NULL OR assigned.berlaku_sampai>=?)
+            LEFT JOIN db_asn_pemda_neo assigned_asn
+                ON assigned_asn.id=assigned.pegawai_id AND assigned_asn.is_deleted=0
+                    AND assigned_asn.disable=0 AND COALESCE(assigned_asn.aktif,1)=1
+            LEFT JOIN db_asn_pemda_neo legacy_asn
+                ON legacy_asn.id=p.penanggung_jawab_pegawai_id AND legacy_asn.is_deleted=0
+                    AND legacy_asn.disable=0 AND COALESCE(legacy_asn.aktif,1)=1
+            WHERE p.kd_wilayah=? AND p.kd_opd=? AND p.tahun=? AND p.is_deleted=0
+            ORDER BY p.parent_id,p.id",
+            [$wilayah,$opd,$year,$effectiveDate,$effectiveDate,$effectiveDate,$effectiveDate,$wilayah,$opd,$year]
+        )->fetchAll();
         $activities=$this->db->query('SELECT r.*,COALESCE(k.uraian,r.kd_sub_keg) nama_sub_kegiatan FROM renja_sub_kegiatan_kinerja_neo r LEFT JOIN rekening_kegiatan k ON k.kode COLLATE utf8mb4_general_ci=r.kd_sub_keg COLLATE utf8mb4_general_ci AND k.kd_wilayah COLLATE utf8mb4_general_ci=r.kd_wilayah COLLATE utf8mb4_general_ci WHERE r.kd_wilayah=? AND r.kd_opd=? AND r.tahun=? AND r.is_deleted=0 ORDER BY r.kd_sub_keg',[$wilayah,$opd,$year])->fetchAll();
-        $byIku=[];$children=[];$activityByNode=[];
-        foreach($nodes as $node){if(!empty($node['iku_id']))$byIku[(int)$node['iku_id']][]=$node;if(!empty($node['parent_id']))$children[(int)$node['parent_id']][]=$node;}
+        $byIku=[];$children=[];$nodeById=[];$activityByNode=[];
+        foreach($nodes as $node){$nodeById[(int)$node['id']]=$node;if(!empty($node['iku_id']))$byIku[(int)$node['iku_id']][]=$node;if(!empty($node['parent_id']))$children[(int)$node['parent_id']][]=$node;}
         foreach($activities as $activity)$activityByNode[(int)($activity['pohon_kinerja_id']??0)][]=$activity;
         $pdf=$this->newPdf('L','Pohon Kinerja');
         $first=true;
-        foreach($ikus as $iku){if(!$first)$pdf->AddPage();$first=false;$this->heading($pdf,'POHON KINERJA TAHUN '.$year);$pdf->SetFont('helvetica','',8);$pdf->writeHTML($this->box('IKU',($iku['kode_iku'].' — '.$iku['nama_indikator']),'Indikator: '.$iku['nama_indikator'].' | Target: '.$this->number($iku['target_akhir']).' '.$iku['satuan'],'#17324d','#ffffff'),true,false,true,false,'');
-            $roots=array_values(array_filter($byIku[(int)$iku['id']]??[],fn($n)=>empty($n['parent_id'])));
-            if(!$roots)$roots=$byIku[(int)$iku['id']]??[];
-            if(!$roots)$pdf->writeHTML('<p align="center"><i>Belum ada simpul kinerja yang dihubungkan ke IKU ini.</i></p>',true,false,true,false,'');
-            foreach($roots as $root)$this->renderNode($pdf,$root,$children,$activityByNode,0);
+        foreach($ikus as $iku){
+            $ikuId=(int)$iku['id'];$ikuNodes=$byIku[$ikuId]??[];$visited=[];$branches=[];
+            $rootNodes=array_values(array_filter($ikuNodes,fn($node)=>empty($node['parent_id'])||!isset($nodeById[(int)$node['parent_id']])));
+            if(!$rootNodes)$rootNodes=$ikuNodes;
+            foreach($rootNodes as $root){$branch=$this->buildPerformanceBranch($root,$ikuId,$children,$activityByNode,$visited);if($branch)$branches[]=$branch;}
+            foreach($ikuNodes as $node)if(!isset($visited[(int)$node['id']])){$branch=$this->buildPerformanceBranch($node,$ikuId,$children,$activityByNode,$visited);if($branch)$branches[]=$branch;}
+            $tree=['kind'=>'iku','data'=>$iku,'children'=>$branches];
+            $pages=$this->paginatePerformanceTree($tree,5);
+            foreach($pages as $page){
+                if(!$first)$pdf->AddPage();$first=false;
+                $this->heading($pdf,'POHON KINERJA TAHUN '.$year);
+                $this->renderPerformanceTreePage($pdf,$page,$year);
+            }
         }
-        if($first){$this->heading($pdf,'POHON KINERJA TAHUN '.$year);$pdf->writeHTML('<p align="center">Belum ada IKU OPD.</p>',true,false,true,false,'');}
+        if($first){$this->heading($pdf,'POHON KINERJA TAHUN '.$year);$pdf->SetFont('helvetica','',10);$pdf->MultiCell(0,10,'Belum ada IKU OPD untuk wilayah, OPD, dan tahun aktif.',0,'C');}
         return $pdf->Output('','S');
     }
 
-    private function renderNode($pdf,array $node,array $children,array $activities,int $depth):void
+    public function perjanjianKinerjaPdf(int $id): string
     {
-        $colors=['#2185d0','#00a79d','#7f8c8d'];$color=$colors[min($depth,2)];
-        $pdf->writeHTML('<div align="center" style="color:#777;font-size:13px">&#8595;</div>'.$this->box(strtoupper((string)$node['jenjang']),$node['kode_kinerja'].' — '.$node['uraian_kinerja'],'Indikator: '.($node['indikator']?:'-').' | Target: '.$this->number($node['target']).' '.($node['satuan']?:'').' | Penanggung jawab: '.$node['penanggung_jawab'],$color,'#ffffff'),true,false,true,false,'');
-        foreach($children[(int)$node['id']]??[] as $child)$this->renderNode($pdf,$child,$children,$activities,$depth+1);
-        foreach($activities[(int)$node['id']]??[] as $activity){$pdf->writeHTML('<div align="center" style="color:#777;font-size:13px">&#8595;</div>'.$this->box('SUB KEGIATAN',$activity['kd_sub_keg'].' — '.$activity['nama_sub_kegiatan'],'Keluaran: '.$activity['indikator_keluaran'].' | Target: '.$this->number($activity['target']).' '.$activity['satuan'].' | Pagu: Rp '.number_format((float)$activity['pagu_indikatif'],2,',','.'),'#f2c037','#222222'),true,false,true,false,'');}
+        [$wilayah,$opd,$year]=$this->scope();
+        if($id<1)throw new InvalidArgumentException('Perjanjian Kinerja tidak valid.');
+        $agreement=$this->db->query(
+            'SELECT p.*,COALESCE(w.uraian,p.kd_wilayah) nama_wilayah,w.status wilayah_status,
+                    COALESCE(o.uraian,p.kd_opd) nama_opd
+             FROM perjanjian_kinerja_neo p
+             LEFT JOIN wilayah_neo w ON CONVERT(w.kode USING utf8mb4) COLLATE utf8mb4_general_ci=p.kd_wilayah COLLATE utf8mb4_general_ci AND w.is_deleted=0
+             LEFT JOIN organisasi_neo o ON CONVERT(o.kode USING utf8mb4) COLLATE utf8mb4_general_ci=p.kd_opd COLLATE utf8mb4_general_ci
+                 AND o.kd_wilayah COLLATE utf8mb4_general_ci=p.kd_wilayah COLLATE utf8mb4_general_ci AND o.is_deleted=0
+             WHERE p.id=? AND p.kd_wilayah=? AND p.kd_opd=? AND p.tahun=? AND p.is_deleted=0 LIMIT 1',
+            [$id,$wilayah,$opd,$year]
+        )->fetch();
+        if(!$agreement)throw new RuntimeException('Dokumen Perjanjian Kinerja tidak ditemukan pada wilayah, OPD, dan tahun aktif.');
+
+        $signatories=$this->agreementSignatories($agreement);
+        $details=$this->db->query(
+            'SELECT d.*,CONCAT_WS(" — ",NULLIF(d.kd_sub_keg,""),NULLIF(r.uraian,"")) nama_sub_kegiatan
+             FROM perjanjian_kinerja_detail_neo d
+             LEFT JOIN rekening_kegiatan r ON r.kode COLLATE utf8mb4_general_ci=d.kd_sub_keg COLLATE utf8mb4_general_ci
+                 AND r.kd_wilayah COLLATE utf8mb4_general_ci=d.kd_wilayah COLLATE utf8mb4_general_ci
+             WHERE d.perjanjian_kinerja_id=? AND d.kd_wilayah=? AND d.kd_opd=? AND d.tahun=? AND d.is_deleted=0
+             ORDER BY FIELD(d.bagian,"utama","indikator_tambahan","ikk","geografi","demografi","geografi_demografi","lainnya"),d.nomor_urut,d.id',
+            [$id,$wilayah,$opd,$year]
+        )->fetchAll();
+        $sections=[];
+        foreach($details as $detail)$sections[(string)$detail['bagian']][]=$detail;
+        $misaligned=$this->db->query(
+            "SELECT COUNT(*) jumlah FROM perjanjian_kinerja_detail_neo
+             WHERE perjanjian_kinerja_id=? AND kd_wilayah=? AND kd_opd=? AND tahun=?
+                 AND is_deleted=0 AND sumber_anggaran IN ('dpa','dppa') AND sumber_anggaran<>?",
+            [$id,$wilayah,$opd,$year,(string)($agreement['jenis_anggaran']??'dpa')]
+        )->fetch();
+        if((int)($misaligned['jumlah']??0)>0)throw new RuntimeException('Samakan sumber anggaran baris Indikator PK dengan basis dokumen DPA/DPPA sebelum ekspor PDF.');
+        $budget=$this->agreementBudgetRows($agreement);
+        $basis=strtoupper((string)($agreement['jenis_anggaran']??'dpa'));
+        $pdf=$this->newPdf('P','Perjanjian Kinerja '.$year);
+
+        $this->renderAgreementCoverPage($pdf,$agreement,$signatories);
+
+        $this->renderAgreementSection($pdf,'SASARAN DAN INDIKATOR KINERJA', $sections['utama']??[]);
+        $this->renderAgreementSection($pdf,'INDIKATOR KINERJA TAMBAHAN', $sections['indikator_tambahan']??[]);
+        $pdf->AddPage('P');
+        $this->heading($pdf,'INDIKATOR KINERJA KUNCI, GEOGRAFI, DEMOGRAFI, DAN LAINNYA');
+        foreach([
+            'ikk'=>'INDIKATOR KINERJA KUNCI',
+            'geografi'=>'ASPEK GEOGRAFI',
+            'demografi'=>'ASPEK DEMOGRAFI',
+            'geografi_demografi'=>'ASPEK GEOGRAFI DAN DEMOGRAFI',
+            'lainnya'=>'INDIKATOR LAINNYA',
+        ] as $key=>$label){
+            $pdf->SetFont('helvetica','B',9);
+            $pdf->Cell(0,6,$label,0,1,'L');
+            $this->renderAgreementTable($pdf,$sections[$key]??[]);
+            $pdf->Ln(2);
+        }
+
+        $pdf->AddPage('P');
+        $this->heading($pdf,'PROGRAM DAN PAGU '.$basis.' TAHUN '.$year);
+        $pdf->SetFont('helvetica','',8);
+        if(!empty($budget['approval'])) {
+            $pdf->MultiCell(0,5,'Dasar: '.$basis.' '.$budget['approval']['nomor'].' tanggal '.$this->indonesianDate((string)$budget['approval']['tanggal']).' (DISAHKAN).',0,'L');
+        }
+        $this->renderAgreementBudgetTable($pdf,$budget['rows'],$basis);
+        return $pdf->Output('','S');
+    }
+
+    public function agreementWorkspaceData(int $id):array
+    {
+        [$wilayah,$opd,$year]=$this->scope();
+        if($id<1)throw new InvalidArgumentException('Perjanjian Kinerja tidak valid.');
+        $agreement=$this->db->query(
+            'SELECT p.*,COALESCE(w.uraian,p.kd_wilayah) nama_wilayah,COALESCE(o.uraian,p.kd_opd) nama_opd
+             FROM perjanjian_kinerja_neo p
+             LEFT JOIN wilayah_neo w ON CONVERT(w.kode USING utf8mb4) COLLATE utf8mb4_general_ci=p.kd_wilayah COLLATE utf8mb4_general_ci AND w.is_deleted=0
+             LEFT JOIN organisasi_neo o ON CONVERT(o.kode USING utf8mb4) COLLATE utf8mb4_general_ci=p.kd_opd COLLATE utf8mb4_general_ci
+                 AND o.kd_wilayah COLLATE utf8mb4_general_ci=p.kd_wilayah COLLATE utf8mb4_general_ci AND o.is_deleted=0
+             WHERE p.id=? AND p.kd_wilayah=? AND p.kd_opd=? AND p.tahun=? AND p.is_deleted=0 LIMIT 1',
+            [$id,$wilayah,$opd,$year]
+        )->fetch();
+        if(!$agreement)throw new RuntimeException('Dokumen Perjanjian Kinerja tidak ditemukan pada wilayah, OPD, dan tahun aktif.');
+        $date=(string)$agreement['tanggal_dokumen'];
+        $first=$this->activeAgreementStructure((int)($agreement['pihak_pertama_struktur_id']??0),$opd,$wilayah,$year,$date);
+        if(!$first&&!empty($this->user['pegawai_id']))$first=$this->activeEmployeeStructure((int)$this->user['pegawai_id'],$opd,$wilayah,$year,$date);
+        if(!$first)$first=$this->activeAgreementStructure(0,$opd,$wilayah,$year,$date);
+        if($first){
+            $agreement['pihak_pertama_struktur_id']=$first['id'];
+            $agreement['pihak_pertama_pegawai_id']=$first['pegawai_id'];
+            $agreement['pihak_pertama_jabatan']=$first['jabatan'];
+        }
+        $second=null;
+        if(!empty($agreement['pihak_kedua_pimpinan_id'])){
+            $selected=$this->db->query('SELECT * FROM pimpinan_wilayah_neo WHERE id=? AND kd_wilayah=? LIMIT 1',[(int)$agreement['pihak_kedua_pimpinan_id'],$wilayah])->fetch();
+            if($selected){
+                $active=RegionalLeadershipService::activeOfficial($this->db,$wilayah,$year,(string)$selected['jenis_pimpinan'],$date);
+                if($active&&(int)$active['id']===(int)$selected['id'])$second='wilayah:'.(int)$active['id'];
+            }
+        }elseif(in_array((string)($agreement['pihak_kedua_pimpinan_jenis']??''),['kepala','wakil','sekda'],true)){
+            $role=(string)$agreement['pihak_kedua_pimpinan_jenis'];
+            $active=RegionalLeadershipService::activeOfficial($this->db,$wilayah,$year,$role,$date);
+            $second=$active?'wilayah:'.(int)$active['id']:'wilayah-role:'.$role;
+        }elseif(!empty($agreement['pihak_kedua_struktur_id'])){
+            $selected=$this->activeAgreementStructure((int)$agreement['pihak_kedua_struktur_id'],$opd,$wilayah,$year,$date);
+            if($selected)$second='struktur:'.(int)$selected['id'];
+        }
+        if(!$second&&$first&&!empty($first['parent_id'])){
+            $parentOpd=$first['parent_kd_opd']?:$opd;
+            $parent=$this->activeAgreementStructure((int)$first['parent_id'],$parentOpd,$wilayah,$year,$date);
+            if($parent)$second='struktur:'.(int)$parent['id'];
+        }
+        if(!$second&&$first&&preg_match('/kepala|direktur/i',$first['jabatan'])){
+            $head=$this->activeRegionalHead($wilayah,$year,$date,(string)$agreement['nama_wilayah']);
+            $second=!empty($head['pimpinan_id'])?'wilayah:'.(int)$head['pimpinan_id']:'wilayah-role:kepala';
+        }
+        $agreement['pihak_kedua_ref']=$second??'';
+        if($second&&preg_match('/^struktur:(\d+)$/',$second,$match))$agreement['pihak_kedua_struktur_id']=(int)$match[1];
+        if($second&&preg_match('/^wilayah:(\d+)$/',$second,$match))$agreement['pihak_kedua_pimpinan_id']=(int)$match[1];
+        if($second&&preg_match('/^wilayah-role:(kepala|wakil|sekda)$/',$second,$match))$agreement['pihak_kedua_pimpinan_jenis']=$match[1];
+        $details=$this->db->query(
+            'SELECT d.*,CONCAT_WS(" — ",NULLIF(d.kd_sub_keg,""),NULLIF(r.uraian,"")) nama_sub_kegiatan
+             FROM perjanjian_kinerja_detail_neo d
+             LEFT JOIN rekening_kegiatan r ON r.kode COLLATE utf8mb4_general_ci=d.kd_sub_keg COLLATE utf8mb4_general_ci
+                 AND r.kd_wilayah COLLATE utf8mb4_general_ci=d.kd_wilayah COLLATE utf8mb4_general_ci
+             WHERE d.perjanjian_kinerja_id=? AND d.kd_wilayah=? AND d.kd_opd=? AND d.tahun=? AND d.is_deleted=0
+             ORDER BY FIELD(d.bagian,"utama","indikator_tambahan","ikk","geografi","demografi","geografi_demografi","lainnya"),d.nomor_urut,d.id',
+            [$id,$wilayah,$opd,$year]
+        )->fetchAll();
+        $date=(string)$agreement['tanggal_dokumen'];
+        $structures=$this->db->query(
+            "SELECT s.id,s.nama_jabatan,s.pegawai_id,s.parent_id,s.parent_kd_opd,
+                    TRIM(CONCAT_WS(' ',NULLIF(TRIM(a.gelar_depan),''),NULLIF(TRIM(a.nama),''),NULLIF(TRIM(a.gelar),''))) nama_pegawai
+             FROM struktur_jabatan_opd_neo s
+             JOIN db_asn_pemda_neo a ON a.id=s.pegawai_id AND a.kd_wilayah COLLATE utf8mb4_general_ci=s.kd_wilayah COLLATE utf8mb4_general_ci
+                 AND a.is_deleted=0 AND a.disable=0 AND COALESCE(a.aktif,1)=1
+             WHERE s.kd_wilayah=? AND s.kd_opd=? AND s.tahun=? AND s.is_deleted=0
+                 AND s.status_jabatan='AKTIF' AND s.berlaku_mulai<=?
+                 AND (s.berlaku_sampai IS NULL OR s.berlaku_sampai>=?)
+             ORDER BY (s.parent_id IS NULL) DESC,s.urutan,s.id",
+            [$wilayah,$opd,$year,$date,$date]
+        )->fetchAll();
+        $secondStructures=$structures;
+        if($first&&!empty($first['parent_id'])){
+            $parentOpd=$first['parent_kd_opd']?:$opd;
+            $parent=$this->activeAgreementStructure((int)$first['parent_id'],$parentOpd,$wilayah,$year,$date);
+            if($parent&&!array_filter($secondStructures,static fn($row)=>(int)$row['id']===(int)$parent['id'])){
+                $secondStructures[]=['id'=>$parent['id'],'nama_jabatan'=>$parent['jabatan'],'pegawai_id'=>$parent['pegawai_id'],'nama_pegawai'=>$parent['nama']];
+            }
+        }
+        $activeOfficials=RegionalLeadershipService::officialsForYear($this->db,$wilayah,$year,$date);
+        $titles=RegionalLeadershipService::titles($wilayah,(string)$agreement['nama_wilayah']);
+        $officialsByRole=[];
+        foreach($activeOfficials as $official)$officialsByRole[(string)$official['jenis_pimpinan']]=$official;
+        $regionalOfficials=[];
+        foreach(['kepala','wakil','sekda'] as $role){
+            $official=$officialsByRole[$role]??[];
+            $regionalOfficials[]=array_merge($official,[
+                'id'=>isset($official['id'])?(int)$official['id']:null,
+                'jenis_pimpinan'=>$role,
+                'jabatan'=>$titles[$role],
+                'nama_pegawai'=>trim((string)($official['nama_pejabat']??'')),
+                'is_missing'=>empty($official['id']),
+                'tahun_sumber'=>$official['tahun_sumber']??null,
+            ]);
+        }
+        $ikus=$this->db->query(
+            'SELECT i.id,i.jenis_indikator,i.kode_iku,i.nama_indikator,i.satuan,i.target_t1,i.target_t2,i.target_t3,i.target_t4,i.target_t5,i.target_akhir,
+                    COALESCE(rp.periode_mulai,active.periode_mulai) periode_mulai
+             FROM iku_opd_neo i
+             LEFT JOIN renstra_neo rs ON rs.id=i.renstra_id AND rs.kd_wilayah COLLATE utf8mb4_general_ci=i.kd_wilayah COLLATE utf8mb4_general_ci
+                 AND rs.kd_opd COLLATE utf8mb4_general_ci=i.kd_opd COLLATE utf8mb4_general_ci AND rs.is_deleted=0
+             LEFT JOIN periode_rpjmd rp ON rp.id=rs.periode_id AND rp.kd_wilayah COLLATE utf8mb4_general_ci=i.kd_wilayah COLLATE utf8mb4_general_ci
+             LEFT JOIN (
+                 SELECT periode_mulai FROM periode_rpjmd
+                 WHERE kd_wilayah=? AND periode_mulai<=? AND periode_selesai>=?
+                 ORDER BY status_aktif DESC,id DESC LIMIT 1
+             ) active ON 1=1
+             WHERE i.kd_wilayah=? AND i.kd_opd=? AND i.is_deleted=0
+                 AND EXISTS (
+                     SELECT 1 FROM renstra_neo active_renstra
+                     WHERE active_renstra.id=i.renstra_id AND active_renstra.status="aktif"
+                         AND active_renstra.is_deleted=0
+                 )
+             ORDER BY FIELD(i.jenis_indikator,"utama","kunci","tambahan","geografi","demografi","geografi_demografi","lainnya"),i.kode_iku',
+            [$wilayah,$year,$year,$wilayah,$opd]
+        )->fetchAll();
+        foreach($ikus as &$iku){
+            $index=$year-(int)($iku['periode_mulai']??0)+1;
+            $target=$index>=1&&$index<=5?($iku['target_t'.$index]??null):null;
+            $iku['target_tahun_ini']=$target!==null&&$target!==''?$target:($iku['target_akhir']??null);
+        }
+        unset($iku);
+        $nodes=$this->db->query(
+            'SELECT id,kode_kinerja,uraian_kinerja,indikator,satuan,target,iku_id
+             FROM pohon_kinerja_neo WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND is_deleted=0
+             ORDER BY kode_kinerja,id',
+            [$wilayah,$opd,$year]
+        )->fetchAll();
+        $budgetTable=(string)($agreement['jenis_anggaran']??'dpa').'_neo';
+        $subactivities=$this->db->query(
+            "SELECT DISTINCT b.kd_sub_keg,COALESCE(r.uraian,b.kd_sub_keg) uraian
+             FROM `$budgetTable` b
+             LEFT JOIN rekening_kegiatan r ON r.kode COLLATE utf8mb4_general_ci=b.kd_sub_keg COLLATE utf8mb4_general_ci
+                 AND r.kd_wilayah COLLATE utf8mb4_general_ci=b.kd_wilayah COLLATE utf8mb4_general_ci
+             WHERE b.kd_wilayah=? AND b.kd_opd=? AND b.tahun=? AND b.setujui=1 AND b.kunci=1 AND b.is_deleted=0
+             ORDER BY b.kd_sub_keg",
+            [$wilayah,$opd,$year]
+        )->fetchAll();
+        $budget=$this->agreementBudgetRows($agreement);
+        $budget['total']=array_sum(array_map(static fn($row)=>(float)$row['anggaran'],$budget['rows']));
+        $misaligned=$this->db->query(
+            "SELECT COUNT(*) jumlah FROM perjanjian_kinerja_detail_neo
+             WHERE perjanjian_kinerja_id=? AND kd_wilayah=? AND kd_opd=? AND tahun=?
+                 AND is_deleted=0 AND sumber_anggaran IN ('dpa','dppa') AND sumber_anggaran<>?",
+            [$id,$wilayah,$opd,$year,(string)($agreement['jenis_anggaran']??'dpa')]
+        )->fetch();
+        $readiness=$this->agreementReadiness($agreement);
+        $readiness['missingTargetCount']=count(array_filter($ikus,static fn($iku)=>$iku['target_tahun_ini']===null||$iku['target_tahun_ini']===''));
+        return ['agreement'=>$agreement,'details'=>$details,'structures'=>$structures,'secondStructures'=>$secondStructures,'regionalOfficials'=>$regionalOfficials,'ikus'=>$ikus,'nodes'=>$nodes,'subactivities'=>$subactivities,'budget'=>$budget,'misalignedRows'=>(int)($misaligned['jumlah']??0),'readiness'=>$readiness,'year'=>$year];
+    }
+
+    public function agreementReadiness(?array $agreement=null):array
+    {
+        [$wilayah,$opd,$year]=$this->scope();
+        $date=(string)($agreement['tanggal_dokumen']??'');
+        if(!preg_match('/^\d{4}-\d{2}-\d{2}$/',$date))$date=(int)date('Y')===$year?date('Y-m-d'):sprintf('%04d-01-01',$year);
+        $iku=$this->db->query(
+            "SELECT COUNT(*) total,SUM(i.status IN ('ditetapkan','direviu')) ditetapkan
+             FROM iku_opd_neo i
+             JOIN renstra_neo r ON r.id=i.renstra_id AND r.status='aktif' AND r.is_deleted=0
+             WHERE i.kd_wilayah=? AND i.kd_opd=? AND i.is_deleted=0 AND i.jenis_indikator='utama'",
+            [$wilayah,$opd]
+        )->fetch();
+        $tree=$this->db->query(
+            'SELECT COUNT(*) jumlah FROM pohon_kinerja_neo
+             WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND is_deleted=0 AND iku_id IS NOT NULL',
+            [$wilayah,$opd,$year]
+        )->fetch();
+        $budget=[];
+        foreach(['dpa'=>'DPA','dppa'=>'DPPA'] as $basis=>$label){
+            $table=$basis.'_neo';
+            $rows=$this->db->query(
+                "SELECT COUNT(*) jumlah FROM `$table`
+                 WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND setujui=1 AND kunci=1 AND is_deleted=0",
+                [$wilayah,$opd,$year]
+            )->fetch();
+            $approvalType=$basis==='dpa'?"jenis='DPA'":"jenis IN ('PARSIAL','PERUBAHAN')";
+            $approval=$this->db->query(
+                "SELECT id FROM anggaran_pengesahan_neo
+                 WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND status='DISAHKAN'
+                   AND $approvalType AND tanggal<=? ORDER BY tanggal DESC,urutan DESC,id DESC LIMIT 1",
+                [$wilayah,$opd,$year,$date]
+            )->fetch();
+            $budget[$basis]=['label'=>$label,'rows'=>(int)($rows['jumlah']??0),'approval'=>(bool)$approval];
+        }
+        $firstId=(int)($agreement['pihak_pertama_struktur_id']??0);
+        $first=$firstId?$this->activeAgreementStructure($firstId,$opd,$wilayah,$year,$date):null;
+        if(!$first&&!empty($this->user['pegawai_id']))$first=$this->activeEmployeeStructure((int)$this->user['pegawai_id'],$opd,$wilayah,$year,$date);
+        if(!$first)$first=$this->activeAgreementStructure(0,$opd,$wilayah,$year,$date);
+        $region=$this->db->query('SELECT uraian FROM wilayah_neo WHERE kode=? AND is_deleted=0 LIMIT 1',[$wilayah])->fetch();
+        $regionalHead=$this->activeRegionalHead($wilayah,$year,$date,(string)($region['uraian']??$wilayah));
+        $second=null;
+        if(!empty($agreement['pihak_kedua_struktur_id'])){
+            $second=$this->activeAgreementStructure((int)$agreement['pihak_kedua_struktur_id'],$opd,$wilayah,$year,$date);
+        }elseif(!empty($agreement['pihak_kedua_pimpinan_id'])){
+            $selected=$this->db->query('SELECT * FROM pimpinan_wilayah_neo WHERE id=? AND kd_wilayah=? LIMIT 1',[(int)$agreement['pihak_kedua_pimpinan_id'],$wilayah])->fetch();
+            if($selected){
+                $active=RegionalLeadershipService::activeOfficial($this->db,$wilayah,$year,(string)$selected['jenis_pimpinan'],$date);
+                if($active&&(int)$active['id']===(int)$selected['id'])$second=$active;
+            }
+        }elseif(in_array((string)($agreement['pihak_kedua_pimpinan_jenis']??''),['kepala','wakil','sekda'],true)){
+            $role=(string)$agreement['pihak_kedua_pimpinan_jenis'];
+            $second=RegionalLeadershipService::activeOfficial($this->db,$wilayah,$year,$role,$date);
+            if(!$second&&$role==='kepala')$second=$regionalHead;
+        }elseif($first&&!empty($first['parent_id'])){
+            $second=$this->activeAgreementStructure((int)$first['parent_id'],$first['parent_kd_opd']?:$opd,$wilayah,$year,$date);
+        }elseif($first&&preg_match('/kepala|direktur/i',$first['jabatan'])){
+            $second=$regionalHead;
+        }
+        $warnings=[];
+        $ikuCount=(int)($iku['total']??0);
+        $finalizedIkuCount=(int)($iku['ditetapkan']??0);
+        if($ikuCount===0)$warnings[]='IKU OPD untuk tahun anggaran aktif belum tersedia. Perjanjian Kinerja belum dapat terisi otomatis.';
+        elseif($finalizedIkuCount===0)$warnings[]='IKU tersedia, tetapi belum ada yang berstatus ditetapkan atau direviu. Baris awal tetap dibuat sebagai draft dan perlu diverifikasi.';
+        if((int)($tree['jumlah']??0)===0)$warnings[]='Belum ada IKU yang terhubung ke Pohon Kinerja. Baris akan diisi dari IKU, tetapi hubungan pohon perlu dilengkapi.';
+        foreach($budget as $basis=>$source){
+            if($source['rows']===0)$warnings[]='Rincian '.$source['label'].' yang disetujui dan dikunci belum tersedia pada tahun anggaran aktif.';
+            elseif(!$source['approval'])$warnings[]='Nomor pengesahan '.$source['label'].' belum tersedia; pagu tetap dibaca dari rincian yang disetujui dan dikunci.';
+        }
+        if(!$first)$warnings[]='Belum ada pejabat dengan data ASN aktif pada struktur OPD untuk menjadi pihak pertama.';
+        if(!$second)$warnings[]='Data pihak kedua belum tersedia. Pilih atasan, bidang, atau pimpinan wilayah; PDF tetap dapat diekspor dan data yang belum tersedia dibiarkan kosong.';
+        return [
+            'year'=>$year,
+            'ikuCount'=>$ikuCount,
+            'finalizedIkuCount'=>$finalizedIkuCount,
+            'treeLinkedIkuCount'=>(int)($tree['jumlah']??0),
+            'dpa'=>$budget['dpa'],
+            'dppa'=>$budget['dppa'],
+            'firstSignatoryAvailable'=>(bool)$first,
+            'secondSignatoryAvailable'=>(bool)$second,
+            'warnings'=>$warnings,
+        ];
+    }
+
+    private function agreementSignatories(array $agreement):array
+    {
+        [$wilayah,$opd,$year]=$this->scope();
+        $date=(string)$agreement['tanggal_dokumen'];
+        $first=$this->activeAgreementStructure((int)($agreement['pihak_pertama_struktur_id']??0),$opd,$wilayah,$year,$date);
+        $second=null;
+        if(!empty($agreement['pihak_kedua_pimpinan_id'])){
+            $selected=$this->db->query(
+                'SELECT * FROM pimpinan_wilayah_neo WHERE id=? AND kd_wilayah=? LIMIT 1',
+                [(int)$agreement['pihak_kedua_pimpinan_id'],$wilayah]
+            )->fetch();
+            if($selected){
+                $active=RegionalLeadershipService::activeOfficial($this->db,$wilayah,$year,(string)$selected['jenis_pimpinan'],$date);
+                if($active&&(int)$active['id']===(int)$selected['id'])$second=$this->formatRegionalSignatory($active,(string)$agreement['nama_wilayah']);
+            }
+        }elseif(in_array((string)($agreement['pihak_kedua_pimpinan_jenis']??''),['kepala','wakil','sekda'],true)){
+            $role=(string)$agreement['pihak_kedua_pimpinan_jenis'];
+            $active=RegionalLeadershipService::activeOfficial($this->db,$wilayah,$year,$role,$date);
+            if($active)$second=$this->formatRegionalSignatory($active,(string)$agreement['nama_wilayah']);
+            else{
+                $titles=RegionalLeadershipService::titles($wilayah,(string)$agreement['nama_wilayah']);
+                $second=['jabatan'=>$titles[$role],'nama'=>'','nip'=>''];
+            }
+        }elseif(!empty($agreement['pihak_kedua_struktur_id'])){
+            $second=$this->activeAgreementStructure((int)$agreement['pihak_kedua_struktur_id'],$opd,$wilayah,$year,$date);
+        }else{
+            $second=$first&&!empty($first['parent_id'])
+                ?$this->activeAgreementStructure((int)$first['parent_id'],$first['parent_kd_opd']?:$opd,$wilayah,$year,$date)
+                :$this->activeRegionalHead($wilayah,$year,$date,(string)$agreement['nama_wilayah']);
+        }
+        $blank=['jabatan'=>'','nama'=>'','nip'=>''];
+        return ['first'=>$first??$blank,'second'=>$second??$blank];
+    }
+
+    private function activeRegionalHead(string $wilayah,int $year,string $date,string $regionName):?array
+    {
+        $titles=RegionalLeadershipService::titles($wilayah,$regionName);
+        $official=RegionalLeadershipService::activeOfficial($this->db,$wilayah,$year,'kepala',$date);
+        if($official)return $this->formatRegionalSignatory($official,$regionName);
+        $role=str_starts_with($titles['kepala'],'Gubernur')?'GUBERNUR':(str_starts_with($titles['kepala'],'Walikota')?'WALIKOTA':'BUPATI');
+        $head=$this->activeAgreementStructure(0,$role,$wilayah,$year,$date);
+        if(!$head||!preg_match('/gubernur|wali.?kota|bupati|kepala daerah/i',$head['jabatan']))return null;
+        return $head;
+    }
+
+    private function formatRegionalSignatory(array $official,string $regionName):array
+    {
+        $titles=RegionalLeadershipService::titles((string)$official['kd_wilayah'],$regionName);
+        $title=$titles[(string)$official['jenis_pimpinan']]??$titles['kepala'];
+        $nip='';
+        if(!empty($official['pegawai_id'])){
+            $employee=$this->db->query(
+                'SELECT nip FROM db_asn_pemda_neo WHERE id=? AND is_deleted=0 AND disable=0 LIMIT 1',
+                [(int)$official['pegawai_id']]
+            )->fetch();
+            $nip=trim((string)($employee['nip']??''));
+        }
+        return ['id'=>0,'pimpinan_id'=>(int)$official['id'],'jenis_pimpinan'=>(string)$official['jenis_pimpinan'],'jabatan'=>$title,'nama'=>trim((string)$official['nama_pejabat']),'nip'=>$nip];
+    }
+
+    private function activeEmployeeStructure(int $employeeId,string $opd,string $wilayah,int $year,string $date):?array
+    {
+        $row=$this->db->query(
+            'SELECT s.id,s.pegawai_id,s.nama_jabatan,s.parent_id,s.parent_kd_opd,a.nama,a.gelar_depan,a.gelar,a.nip
+             FROM struktur_jabatan_opd_neo s
+             JOIN db_asn_pemda_neo a ON a.id=s.pegawai_id
+               AND a.kd_wilayah COLLATE utf8mb4_general_ci=s.kd_wilayah COLLATE utf8mb4_general_ci
+               AND a.is_deleted=0 AND a.disable=0 AND COALESCE(a.aktif,1)=1
+             WHERE s.pegawai_id=? AND s.kd_wilayah=? AND s.kd_opd=? AND s.tahun=? AND s.is_deleted=0
+               AND s.status_jabatan="AKTIF" AND s.berlaku_mulai<=?
+               AND (s.berlaku_sampai IS NULL OR s.berlaku_sampai>=?)
+             ORDER BY s.berlaku_mulai DESC,s.urutan,s.id LIMIT 1',
+            [$employeeId,$wilayah,$opd,$year,$date,$date]
+        )->fetch();
+        return $row?$this->formatAgreementSignatory($row):null;
+    }
+
+    private function activeAgreementStructure(int $id,string $opd,string $wilayah,int $year,string $date):?array
+    {
+        $base='SELECT s.id,s.pegawai_id,s.nama_jabatan,s.parent_id,s.parent_kd_opd,a.nama,a.gelar_depan,a.gelar,a.nip
+            FROM struktur_jabatan_opd_neo s
+            JOIN db_asn_pemda_neo a ON a.id=s.pegawai_id AND a.kd_wilayah COLLATE utf8mb4_general_ci=s.kd_wilayah COLLATE utf8mb4_general_ci
+                AND a.is_deleted=0 AND a.disable=0 AND COALESCE(a.aktif,1)=1
+            WHERE s.kd_wilayah=? AND s.kd_opd=? AND s.tahun=? AND s.is_deleted=0
+                AND s.status_jabatan="AKTIF" AND s.berlaku_mulai<=?
+                AND (s.berlaku_sampai IS NULL OR s.berlaku_sampai>=?)';
+        if($id){
+            $row=$this->db->query($base.' AND s.id=? LIMIT 1',[$wilayah,$opd,$year,$date,$date,$id])->fetch();
+            if($row)return $this->formatAgreementSignatory($row);
+            return null;
+        }
+        $row=$this->db->query(
+            $base." ORDER BY (LOWER(s.nama_jabatan) REGEXP 'kepala|direktur') DESC,(s.parent_id IS NULL) DESC,s.urutan,s.id LIMIT 1",
+            [$wilayah,$opd,$year,$date,$date]
+        )->fetch();
+        return $row?$this->formatAgreementSignatory($row):null;
+    }
+
+    private function formatAgreementSignatory(array $row):array
+    {
+        $parts=array_filter([trim((string)($row['gelar_depan']??'')),trim((string)($row['nama']??'')),trim((string)($row['gelar']??''))],static fn($part)=>$part!=='');
+        return ['id'=>(int)$row['id'],'pegawai_id'=>(int)$row['pegawai_id'],'parent_id'=>(int)($row['parent_id']??0),'parent_kd_opd'=>(string)($row['parent_kd_opd']??''),'jabatan'=>(string)$row['nama_jabatan'],'nama'=>implode(' ',$parts),'nip'=>trim((string)($row['nip']??''))];
+    }
+
+    private function renderAgreementSection(TCPDF $pdf,string $title,array $rows):void
+    {
+        $pdf->AddPage('P');
+        $this->heading($pdf,$title);
+        $this->renderAgreementTable($pdf,$rows);
+    }
+
+    private function renderAgreementCoverPage(TCPDF $pdf,array $agreement,array $signatories):void
+    {
+        $margins=$pdf->getMargins();
+        $left=(float)$margins['left'];
+        $width=$pdf->getPageWidth()-$left-(float)$margins['right'];
+        $y=max(14.0,(float)$margins['top']+3);
+        $pdf->SetTextColor(0,0,0);
+        $pdf->setCellHeightRatio(1.12);
+        $pdf->SetFont('times','B',13);
+        foreach([
+            'PERNYATAAN PERJANJIAN KINERJA',
+            mb_strtoupper((string)$agreement['nama_opd'],'UTF-8'),
+            $this->agreementRegionHeading($agreement),
+        ] as $line){
+            $pdf->SetXY($left,$y);
+            $pdf->MultiCell($width,6.5,$line,0,'C');
+            $y=$pdf->GetY();
+        }
+
+        $logo=OfficialLetterheadPdfService::regionalLogoPath($agreement);
+        if($logo){
+            $dimensions=getimagesize($logo);
+            if($dimensions&&$dimensions[0]>0&&$dimensions[1]>0){
+                $logoWidth=22.0;
+                $logoHeight=min(25.0,$logoWidth*$dimensions[1]/$dimensions[0]);
+                OfficialLetterheadPdfService::image($pdf,$logo,($pdf->getPageWidth()-$logoWidth)/2,$y+2,$logoWidth,$logoHeight);
+                $y+=$logoHeight+5;
+            }
+        }
+
+        $pdf->SetXY($left,$y+1);
+        $pdf->SetFont('times','B',13);
+        $pdf->MultiCell($width,7,'PERJANJIAN KINERJA TAHUN '.(int)$agreement['tahun'],0,'C');
+        $y=$pdf->GetY()+7;
+
+        $pdf->SetFont('times','',11);
+        $pdf->SetXY($left+7,$y);
+        $pdf->MultiCell($width-14,5.5,'Dalam rangka mewujudkan manajemen pemerintahan yang efektif, transparan, dan akuntabel serta berorientasi pada hasil, kami yang bertanda tangan di bawah ini:'."\n",0,'J');
+        $y=$pdf->GetY()+2;
+
+        $firstTitle=$this->agreementSignatoryTitle($signatories['first']['jabatan']??'',$agreement,true);
+        $secondTitle=$this->agreementSignatoryTitle($signatories['second']['jabatan']??'',$agreement,false);
+        $y=$this->renderAgreementCoverField($pdf,$left+16,$y,$width-32,'Nama',(string)($signatories['first']['nama']??''));
+        $y=$this->renderAgreementCoverField($pdf,$left+16,$y,$width-32,'Jabatan',$firstTitle);
+        $pdf->SetXY($left+16,$y+1);
+        $pdf->MultiCell($width-32,5.5,'Selanjutnya disebut pihak pertama.',0,'L');
+        $y=$pdf->GetY()+1;
+        $y=$this->renderAgreementCoverField($pdf,$left+16,$y,$width-32,'Nama',(string)($signatories['second']['nama']??''));
+        $y=$this->renderAgreementCoverField($pdf,$left+16,$y,$width-32,'Jabatan',$secondTitle);
+        $pdf->SetXY($left+16,$y+1);
+        $pdf->MultiCell($width-32,5.5,'Selaku atasan pihak pertama, selanjutnya disebut pihak kedua.',0,'L');
+        $y=$pdf->GetY()+4;
+
+        $pdf->SetXY($left+7,$y);
+        $pdf->MultiCell($width-14,5.5,'Pihak pertama berjanji akan mewujudkan target kinerja yang seharusnya sesuai lampiran perjanjian ini, dalam rangka mencapai target kinerja jangka menengah seperti yang telah ditetapkan dalam dokumen perencanaan. Keberhasilan dan kegagalan pencapaian target kinerja tersebut menjadi tanggung jawab kami.'."\n",0,'J');
+        $y=$pdf->GetY()+3;
+        $pdf->SetXY($left+7,$y);
+        $pdf->MultiCell($width-14,5.5,'Pihak kedua akan melakukan supervisi yang diperlukan serta akan melakukan evaluasi terhadap capaian kinerja dari perjanjian ini dan mengambil tindakan yang diperlukan dalam rangka pemberian penghargaan dan sanksi.'."\n",0,'J');
+
+        $date=$agreement['tanggal_penetapan']?:$agreement['tanggal_dokumen'];
+        $monthYear=preg_replace('/^\d+\s+/','',$this->indonesianDate((string)$date));
+        $regionName=mb_convert_case(mb_strtolower((string)$agreement['nama_wilayah'],'UTF-8'),MB_CASE_TITLE,'UTF-8');
+        $signatureY=$pdf->GetY()+10;
+        $pdf->SetXY($left,$signatureY-7);
+        $pdf->SetFont('times','',11);
+        $pdf->Cell($width,6,$regionName.', '.$monthYear,0,1,'R');
+
+        $columnGap=8.0;
+        $columnWidth=($width-$columnGap)/2;
+        $parties=[
+            ['label'=>'Pihak Kedua,','title'=>$secondTitle,'signatory'=>$signatories['second']??[]],
+            ['label'=>'Pihak Pertama,','title'=>$firstTitle,'signatory'=>$signatories['first']??[]],
+        ];
+        foreach($parties as $index=>$party){
+            $x=$left+$index*($columnWidth+$columnGap);
+            $pdf->SetXY($x,$signatureY);
+            $pdf->SetFont('times','',11);
+            $pdf->MultiCell($columnWidth,5.5,$party['label']."\n".mb_strtoupper($party['title'],'UTF-8'),0,'C');
+            $pdf->SetXY($x,$signatureY+25);
+            $pdf->SetFont('times','BU',10);
+            $pdf->MultiCell($columnWidth,5.5,mb_strtoupper((string)($party['signatory']['nama']??''),'UTF-8'),0,'C');
+            $nip=trim((string)($party['signatory']['nip']??''));
+            if($nip!==''){
+                $pdf->SetX($x);
+                $pdf->SetFont('times','',10);
+                $pdf->MultiCell($columnWidth,5.5,'NIP. '.$nip,0,'C');
+            }
+        }
+        $pdf->SetFont('helvetica','',10);
+        $pdf->SetTextColor(0,0,0);
+        $pdf->setCellHeightRatio(1.25);
+    }
+
+    private function agreementRegionHeading(array $agreement):string
+    {
+        $name=mb_strtoupper((string)$agreement['nama_wilayah'],'UTF-8');
+        $type=strtolower((string)($agreement['wilayah_status']??''));
+        return match($type){
+            'prov','provinsi'=>'PROVINSI '.$name,
+            'kota'=>'KOTA '.$name,
+            default=>'KAB. '.$name,
+        };
+    }
+
+    private function agreementSignatoryTitle(string $title,array $agreement,bool $first):string
+    {
+        $title=trim($title);
+        if($first&&preg_match('/^kepala\s+(opd|perangkat daerah)$/i',$title)){
+            return 'Kepala '.trim((string)($agreement['nama_opd']??''));
+        }
+        return $title;
+    }
+
+    private function renderAgreementCoverField(TCPDF $pdf,float $x,float $y,float $width,string $label,string $value):float
+    {
+        $pdf->SetXY($x,$y);
+        $pdf->Cell(25,5.8,$label,0,0,'L');
+        $pdf->Cell(5,5.8,':',0,0,'C');
+        $pdf->MultiCell($width-30,5.8,$value,0,'L');
+        return $pdf->GetY();
+    }
+
+    private function renderAgreementTable(TCPDF $pdf,array $rows):void
+    {
+        $columns=[
+            'nomor'=>['label'=>'No.','width'=>7],
+            'sasaran_kinerja'=>['label'=>'Sasaran / Aspek','width'=>15],
+            'indikator_kinerja'=>['label'=>'Indikator Kinerja','width'=>22],
+            'target'=>['label'=>'Target','width'=>8],
+            'satuan'=>['label'=>'Satuan','width'=>6],
+            'program_kegiatan'=>['label'=>'Program / Kegiatan','width'=>13],
+            'nama_sub_kegiatan'=>['label'=>'Sub Kegiatan','width'=>11],
+            'anggaran'=>['label'=>'Pagu','width'=>18],
+        ];
+        $html='<table border="1" cellpadding="3" width="100%"><thead><tr style="background-color:#d9eaf3;font-weight:bold">';
+        foreach($columns as $column)$html.='<th width="'.$column['width'].'%">'.$this->e($column['label']).'</th>';
+        $html.='</tr></thead><tbody>';
+        foreach($rows as $index=>$row){
+            $html.='<tr><td width="'.$columns['nomor']['width'].'%" align="center">'.($index+1).'</td>';
+            foreach(array_slice($columns,1,null,true) as $field=>$column){
+                $value=$row[$field]??'';
+                if($field==='target')$value=$this->number($value);
+                if($field==='anggaran')$value='Rp '.number_format((float)$value,0,',','.');
+                $align=$field==='anggaran'?' align="right"':'';
+                $html.='<td width="'.$column['width'].'%"'.$align.'>'.$this->e($value!==''?$value:'-').'</td>';
+            }
+            $html.='</tr>';
+        }
+        if(!$rows)$html.='<tr><td colspan="'.count($columns).'" align="center">Belum ada baris. Tambahkan atau edit melalui CRUD Indikator PK, lalu pilih bagian lembar yang sesuai.</td></tr>';
+        $pdf->SetFont('helvetica','',7);
+        $pdf->writeHTML($html.'</tbody></table>',true,false,true,false,'');
+    }
+
+    private function agreementBudgetRows(array $agreement):array
+    {
+        [$wilayah,$opd,$year]=$this->scope();
+        $basis=(string)($agreement['jenis_anggaran']??'dpa');
+        if(!in_array($basis,['dpa','dppa'],true))throw new RuntimeException('Basis anggaran Perjanjian Kinerja tidak valid.');
+        $table=$basis.'_neo';
+        $approvalTypes=$basis==='dpa'?"jenis='DPA'":"jenis IN ('PARSIAL','PERUBAHAN')";
+        $approval=$this->db->query(
+            "SELECT nomor,tanggal FROM anggaran_pengesahan_neo
+             WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND status='DISAHKAN'
+                 AND $approvalTypes AND tanggal<=?
+             ORDER BY tanggal DESC,urutan DESC,id DESC LIMIT 1",
+            [$wilayah,$opd,$year,$agreement['tanggal_dokumen']]
+        )->fetch()?:null;
+        $rows=$this->db->query(
+            "SELECT COALESCE(program.kode,kegiatan.kode,b.kd_sub_keg) kode_program,
+                    COALESCE(program.uraian,kegiatan.uraian,sub_kegiatan.uraian,b.kd_sub_keg) program_kegiatan,
+                    SUM(b.jumlah) anggaran
+             FROM (
+                 SELECT kd_sub_keg,jumlah FROM `$table`
+                 WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND setujui=1 AND kunci=1 AND is_deleted=0
+             ) b
+             LEFT JOIN rekening_kegiatan sub_kegiatan ON sub_kegiatan.kode COLLATE utf8mb4_general_ci=b.kd_sub_keg COLLATE utf8mb4_general_ci
+                 AND sub_kegiatan.kd_wilayah=? AND sub_kegiatan.level='sub_kegiatan'
+             LEFT JOIN rekening_kegiatan kegiatan ON kegiatan.kode COLLATE utf8mb4_general_ci=sub_kegiatan.parent_kode COLLATE utf8mb4_general_ci
+                 AND kegiatan.kd_wilayah=? AND kegiatan.level='kegiatan'
+             LEFT JOIN rekening_kegiatan program ON program.kode COLLATE utf8mb4_general_ci=kegiatan.parent_kode COLLATE utf8mb4_general_ci
+                 AND program.kd_wilayah=? AND program.level='program'
+             GROUP BY COALESCE(program.kode,kegiatan.kode,b.kd_sub_keg),
+                      COALESCE(program.uraian,kegiatan.uraian,sub_kegiatan.uraian,b.kd_sub_keg)
+             ORDER BY kode_program",
+            [$wilayah,$opd,$year,$wilayah,$wilayah,$wilayah]
+        )->fetchAll();
+        return ['approval'=>$approval,'rows'=>$rows];
+    }
+
+    private function renderAgreementBudgetTable(TCPDF $pdf,array $rows,string $basis):void
+    {
+        $html='<table border="1" cellpadding="4" width="100%"><thead><tr style="background-color:#d9eaf3;font-weight:bold"><th width="10%">No.</th><th width="18%">Kode Program</th><th width="52%">Program</th><th width="20%">Pagu</th></tr></thead><tbody>';
+        $total=0.0;
+        foreach($rows as $index=>$row){
+            $amount=(float)$row['anggaran'];$total+=$amount;
+            $html.='<tr><td width="10%" align="center">'.($index+1).'</td><td width="18%">'.$this->e($row['kode_program']).'</td><td width="52%">'.$this->e($row['program_kegiatan']).'</td><td width="20%" align="right">Rp '.number_format($amount,0,',','.').'</td></tr>';
+        }
+        if(!$rows)$html.='<tr><td width="100%" colspan="4" align="center">Belum ada rincian '.$this->e(strtoupper($basis)).' yang disetujui dan dikunci untuk tahun aktif.</td></tr>';
+        else $html.='<tr style="font-weight:bold;background-color:#f1f5f9"><td colspan="3" align="right">TOTAL PAGU</td><td width="20%" align="right">Rp '.number_format($total,0,',','.').'</td></tr>';
+        $pdf->SetFont('helvetica','',8);
+        $pdf->writeHTML($html.'</tbody></table>',true,false,true,false,'');
+    }
+
+    private function indonesianDate(string $date):string
+    {
+        $timestamp=strtotime($date);
+        if($timestamp===false)return $date;
+        $months=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+        return (int)date('j',$timestamp).' '.$months[(int)date('n',$timestamp)-1].' '.date('Y',$timestamp);
+    }
+
+    private function buildPerformanceBranch(array $node,int $ikuId,array $children,array $activities,array &$visited):?array
+    {
+        $id=(int)$node['id'];
+        if(isset($visited[$id]))return null;
+        $visited[$id]=true;$branchChildren=[];
+        foreach($children[$id]??[] as $child)if((int)($child['iku_id']??0)===$ikuId){$branch=$this->buildPerformanceBranch($child,$ikuId,$children,$activities,$visited);if($branch)$branchChildren[]=$branch;}
+        foreach($activities[$id]??[] as $activity)$branchChildren[]=['kind'=>'activity','data'=>$activity,'children'=>[]];
+        return ['kind'=>'performance','data'=>$node,'children'=>$branchChildren];
+    }
+
+    private function paginatePerformanceTree(array $node,int $maxLeaves):array
+    {
+        if(empty($node['children']))return[$node];
+        $groups=[];$group=[];$groupLeaves=0;
+        foreach($node['children'] as $child){
+            $childLeaves=$this->performanceTreeLeafCount($child);
+            if($childLeaves>$maxLeaves){
+                if($group){$groups[]=$group;$group=[];$groupLeaves=0;}
+                foreach($this->paginatePerformanceTree($child,$maxLeaves) as $childPage)$groups[]=[$childPage];
+                continue;
+            }
+            if($group&&$groupLeaves+$childLeaves>$maxLeaves){$groups[]=$group;$group=[];$groupLeaves=0;}
+            $group[]=$child;$groupLeaves+=$childLeaves;
+        }
+        if($group)$groups[]=$group;
+        $pages=[];
+        foreach($groups as $groupChildren){
+            $pageNode=$node;$pageNode['children']=[];
+            foreach($groupChildren as $child){
+                foreach($this->paginatePerformanceTree($child,$maxLeaves) as $childPage)$pageNode['children'][]=$childPage;
+            }
+            $pages[]=$pageNode;
+        }
+        return$pages?:[$node];
+    }
+
+    private function performanceTreeLeafCount(array $node):int
+    {
+        if(empty($node['children']))return 1;
+        return array_sum(array_map(fn($child)=>$this->performanceTreeLeafCount($child),$node['children']));
+    }
+
+    private function renderPerformanceTreePage(TCPDF $pdf,array $tree,int $year):void
+    {
+        $margins=$pdf->getMargins();$labelWidth=21.0;
+        $treeX=(float)$margins['left']+$labelWidth;$treeWidth=$pdf->getPageWidth()-(float)$margins['left']-(float)$margins['right']-$labelWidth;
+        $rows=[];$edges=[];
+        $this->collectPerformanceTreeLayout($pdf,$tree,$treeX,$treeWidth,0,$rows,$edges);
+        $rowHeights=[];foreach($rows as $depth=>$row)$rowHeights[$depth]=max(array_column($row,'height'));
+        $rowY=[];$y=$pdf->GetY()+3;
+        foreach($rowHeights as $depth=>$height){$rowY[$depth]=$y;$y+=$height+($depth===0?5:8);}
+        foreach($edges as [$parentDepth,$parentIndex,$childDepth,$childIndex]){
+            $parent=$rows[$parentDepth][$parentIndex];$child=$rows[$childDepth][$childIndex];
+            $startX=$parent['x']+$parent['width']/2;$endX=$child['x']+$child['width']/2;
+            $startY=$rowY[$parentDepth]+$parent['height'];$endY=$rowY[$childDepth];
+            $midY=$startY+max(2,($endY-$startY)*0.52);
+            $pdf->SetDrawColor(125,145,163);$pdf->SetLineWidth(0.45);
+            $pdf->Line($startX,$startY,$startX,$midY);$pdf->Line($startX,$midY,$endX,$midY);$pdf->Line($endX,$midY,$endX,$endY-1.8);
+            $pdf->Line($endX-1.1,$endY-2.1,$endX,$endY);$pdf->Line($endX+1.1,$endY-2.1,$endX,$endY);
+        }
+        foreach($rows as $depth=>$row){
+            $label=$this->performanceTreeRowLabel($row[0]['node'],$depth);
+            $pdf->SetFont('helvetica','B',6.5);$pdf->SetTextColor(90,105,120);
+            $pdf->MultiCell($labelWidth-2,0,$label,0,'R',false,1,(float)$margins['left'],$rowY[$depth]+($rowHeights[$depth]/2)-2,true,0,false,false,0,'M',false);
+            foreach($row as $item)$this->drawPerformanceTreeCard($pdf,$item['node'],$item['x'],$rowY[$depth],$item['width'],$item['height']);
+        }
+        $pdf->SetY(min($pdf->getPageHeight()-(float)$margins['bottom'],max($pdf->GetY(),$y)));
+        $pdf->SetFont('helvetica','',7);$pdf->SetTextColor(110,120,130);
+        $pdf->Cell(0,4,'IKU '.$tree['data']['kode_iku'].' | Tahun '.$year.' | Halaman '.$pdf->getAliasNumPage().' dari '.$pdf->getAliasNbPages(),0,0,'R');
+    }
+
+    private function collectPerformanceTreeLayout(TCPDF $pdf,array $node,float $x,float $width,int $depth,array &$rows,array &$edges,?array $parent=null):int
+    {
+        $kind=(string)$node['kind'];$data=$node['data'];$label='';$title='';$details=[];
+        if($kind==='iku'){
+            $label='INDIKATOR KINERJA UTAMA';$title=trim((string)$data['kode_iku'].' - '.(string)$data['nama_indikator']);
+            $details[]='Target akhir: '.$this->number($data['target_akhir']).' '.($data['satuan']?:'');
+        }elseif($kind==='performance'){
+            $label=strtoupper(str_replace('_',' ',(string)$data['jenjang'])).' | '.strtoupper(str_replace('_',' ',(string)$data['jenis_kinerja']));
+            $title=trim((string)$data['kode_kinerja'].' - '.(string)$data['uraian_kinerja']);
+            $details[]='Indikator: '.(($data['indikator']??'')?:'-');
+            $details[]='Target: '.$this->number($data['target']).' '.(($data['satuan']??'')?:'');
+            $details[]='Penanggung jawab: '.(($data['penanggung_jawab']??'')?:'-');
+            if(!empty($data['hubungan_sebab_akibat']))$details[]='Hubungan hasil: '.$data['hubungan_sebab_akibat'];
+        }else{
+            $label='SUB KEGIATAN';$title=trim((string)$data['kd_sub_keg'].' - '.(string)$data['nama_sub_kegiatan']);
+            $details[]='Keluaran: '.(($data['indikator_keluaran']??'')?:'-');
+            $details[]='Target: '.$this->number($data['target']).' '.(($data['satuan']??'')?:'').' | Pagu: Rp '.number_format((float)($data['pagu_indikatif']??0),0,',','.');
+        }
+        $innerWidth=max(8,$width-7.5);
+        $height=$this->performanceTreeCardHeight($pdf,$kind,$label,$title,$details,$innerWidth);
+        $index=count($rows[$depth]??[]);
+        $rows[$depth][]=['node'=>$node,'x'=>$x,'width'=>$width,'height'=>$height];
+        if($parent!==null)$edges[]=[$parent['depth'],$parent['index'],$depth,$index];
+        $children=$node['children']??[];$leafTotal=$this->performanceTreeLeafCount($node);
+        $offset=0;
+        foreach($children as $child){
+            $childLeaves=$this->performanceTreeLeafCount($child);$childWidth=$width*$childLeaves/$leafTotal;
+            $childX=$x+$width*$offset/$leafTotal;
+            $this->collectPerformanceTreeLayout($pdf,$child,$childX,$childWidth,$depth+1,$rows,$edges,['depth'=>$depth,'index'=>$index]);
+            $offset+=$childLeaves;
+        }
+        return$index;
+    }
+
+    private function performanceTreeCardHeight(TCPDF $pdf,string $kind,string $label,string $title,array $details,float $width):float
+    {
+        $padding=3.0;$height=$padding*2;
+        $pdf->SetFont('helvetica','B',6.5);$height+=$pdf->getStringHeight($width,$label,false,false,0,0)+1.0;
+        $pdf->SetFont('helvetica','B',$kind==='iku'?10:7.6);$height+=$pdf->getStringHeight($width,$title,false,false,0,0)+1.2;
+        $pdf->SetFont('helvetica','',$kind==='iku'?7.4:6.3);
+        foreach($details as $detail)$height+=$pdf->getStringHeight($width,$detail,false,false,0,0)+0.5;
+        return max($height,$kind==='iku'?17.0:20.0);
+    }
+
+    private function drawPerformanceTreeCard(TCPDF $pdf,array $node,float $x,float $y,float $width,float $height):void
+    {
+        $kind=(string)$node['kind'];$data=$node['data'];
+        $palette=[
+            'iku'=>['fill'=>[23,50,77],'border'=>[23,50,77],'accent'=>[33,133,208],'label'=>[220,235,247],'text'=>[255,255,255]],
+            'strategis'=>['fill'=>[255,249,226],'border'=>[235,190,55],'accent'=>[235,190,55],'label'=>[145,102,0],'text'=>[45,50,55]],
+            'taktis'=>['fill'=>[231,247,245],'border'=>[0,167,157],'accent'=>[0,167,157],'label'=>[0,112,106],'text'=>[45,50,55]],
+            'operasional'=>['fill'=>[232,243,252],'border'=>[33,133,208],'accent'=>[33,133,208],'label'=>[18,93,150],'text'=>[45,50,55]],
+            'activity'=>['fill'=>[244,245,246],'border'=>[145,153,161],'accent'=>[120,130,140],'label'=>[80,90,100],'text'=>[45,50,55]]
+        ];
+        if($kind==='iku')$style=$palette['iku'];
+        elseif($kind==='activity')$style=$palette['activity'];
+        else $style=$palette[(string)($data['jenjang']??'')]??$palette['operasional'];
+        if($kind==='iku'){$label='INDIKATOR KINERJA UTAMA';$title=trim((string)$data['kode_iku'].' - '.(string)$data['nama_indikator']);$details=['Target akhir: '.$this->number($data['target_akhir']).' '.($data['satuan']?:'')];}
+        elseif($kind==='performance'){$label=strtoupper(str_replace('_',' ',(string)$data['jenjang'])).' | '.strtoupper(str_replace('_',' ',(string)$data['jenis_kinerja']));$title=trim((string)$data['kode_kinerja'].' - '.(string)$data['uraian_kinerja']);$details=['Indikator: '.(($data['indikator']??'')?:'-'),'Target: '.$this->number($data['target']).' '.(($data['satuan']??'')?:''),'Penanggung jawab: '.(($data['penanggung_jawab']??'')?:'-')];if(!empty($data['hubungan_sebab_akibat']))$details[]='Hubungan hasil: '.$data['hubungan_sebab_akibat'];}
+        else{$label='SUB KEGIATAN';$title=trim((string)$data['kd_sub_keg'].' - '.(string)$data['nama_sub_kegiatan']);$details=['Keluaran: '.(($data['indikator_keluaran']??'')?:'-'),'Target: '.$this->number($data['target']).' '.(($data['satuan']??'')?:'').' | Pagu: Rp '.number_format((float)($data['pagu_indikatif']??0),0,',','.')];}
+        $pdf->SetFillColor(...$style['fill']);$pdf->SetDrawColor(...$style['border']);$pdf->SetLineWidth(0.35);$pdf->RoundedRect($x+1.1,$y,$width-2.2,$height,1.7,'1111','DF');
+        $pdf->SetFillColor(...$style['accent']);$pdf->Rect($x+1.1,$y,1.4,$height,'F');
+        $textX=$x+4.0;$textWidth=$width-7.5;$currentY=$y+2.6;
+        $pdf->SetTextColor(...$style['label']);$pdf->SetFont('helvetica','B',6.5);
+        $pdf->MultiCell($textWidth,0,$label,0,'L',false,1,$textX,$currentY,true,0,false,false,0,'T',false);$currentY=$pdf->GetY()+0.4;
+        $pdf->SetTextColor(...$style['text']);$pdf->SetFont('helvetica','B',$kind==='iku'?10:7.6);
+        $pdf->MultiCell($textWidth,0,$title,0,'L',false,1,$textX,$currentY,true,0,false,false,0,'T',false);$currentY=$pdf->GetY()+0.4;
+        $pdf->SetFont('helvetica','',$kind==='iku'?7.4:6.3);
+        foreach($details as $detail){$pdf->MultiCell($textWidth,0,$detail,0,'L',false,1,$textX,$currentY,true,0,false,false,0,'T',false);$currentY=$pdf->GetY()+0.3;}
+    }
+
+    private function performanceTreeRowLabel(array $node,int $depth):string
+    {
+        if($depth===0)return'IKU';
+        if(($node['kind']??'')==='activity')return'SUB KEGIATAN';
+        $jenjang=(string)($node['data']['jenjang']??'');
+        return match($jenjang){'strategis'=>'KINERJA STRATEGIS','taktis'=>'KINERJA TAKTIS','operasional'=>'KINERJA OPERASIONAL',default=>'KINERJA'};
     }
 
     private function box(string $level,string $title,string $detail,string $background,string $foreground):string{return '<table align="center" cellpadding="5" width="78%" style="background-color:'.$background.';color:'.$foreground.'"><tr><td><b>'.$this->e($level).'</b><br><b>'.$this->e($title).'</b><br><span style="font-size:8px">'.$this->e($detail).'</span></td></tr></table>';}
@@ -64,7 +881,7 @@ class SakipReportService
     private function number(mixed $v):string{return $v===null||$v===''?'-':number_format((float)$v,2,',','.');}
 
     private function definitions():array{return[
-      'iku_opd'=>['title'=>'DAFTAR INDIKATOR KINERJA UTAMA (IKU)','annual'=>false,'columns'=>['kode_iku'=>'Kode IKU','sasaran'=>'Sasaran Renstra','program'=>'Program Pendukung','nama_indikator'=>'Indikator Kinerja','formula_perhitungan'=>'Formula','satuan'=>'Satuan','target_akhir'=>'Target Akhir','sumber_data'=>'Sumber Data'],'widths'=>['kode_iku'=>8,'sasaran'=>16,'program'=>18,'nama_indikator'=>20,'formula_perhitungan'=>14,'satuan'=>7,'target_akhir'=>7,'sumber_data'=>10],'sql'=>'SELECT i.kode_iku,COALESCE(s.nama_sasaran,"-") sasaran,COALESCE(p.uraian,"-") program,i.nama_indikator,i.formula_perhitungan,i.satuan,i.target_akhir,i.sumber_data FROM iku_opd_neo i LEFT JOIN sasaran_renstra_neo s ON s.id=i.sasaran_renstra_id LEFT JOIN program_renstra_neo p ON p.id=i.program_renstra_id WHERE i.kd_wilayah=? AND i.kd_opd=? AND i.is_deleted=0 ORDER BY i.kode_iku'],
+      'iku_opd'=>['title'=>'DAFTAR INDIKATOR KINERJA OPD','annual'=>false,'columns'=>['jenis_indikator'=>'Jenis Indikator','kode_iku'=>'Kode Indikator','sasaran'=>'Sasaran Renstra','program'=>'Program Pendukung','nama_indikator'=>'Indikator Kinerja','formula_perhitungan'=>'Formula','satuan'=>'Satuan','target_akhir'=>'Target Akhir','sumber_data'=>'Sumber Data'],'widths'=>['jenis_indikator'=>12,'kode_iku'=>7,'sasaran'=>14,'program'=>15,'nama_indikator'=>18,'formula_perhitungan'=>12,'satuan'=>6,'target_akhir'=>6,'sumber_data'=>10],'sql'=>'SELECT i.jenis_indikator,i.kode_iku,COALESCE(s.nama_sasaran,"-") sasaran,COALESCE(p.uraian,"-") program,i.nama_indikator,i.formula_perhitungan,i.satuan,i.target_akhir,i.sumber_data FROM iku_opd_neo i LEFT JOIN sasaran_renstra_neo s ON s.id=i.sasaran_renstra_id LEFT JOIN program_renstra_neo p ON p.id=i.program_renstra_id JOIN renstra_neo rs ON rs.id=i.renstra_id AND rs.status="aktif" AND rs.is_deleted=0 WHERE i.kd_wilayah=? AND i.kd_opd=? AND i.is_deleted=0 ORDER BY FIELD(i.jenis_indikator,"utama","kunci","tambahan","geografi","demografi","geografi_demografi","lainnya"),i.kode_iku'],
       'perjanjian_kinerja_detail'=>['title'=>'PERJANJIAN KINERJA','columns'=>['nomor_dokumen'=>'Nomor Dokumen','sasaran_kinerja'=>'Sasaran Kinerja','indikator_kinerja'=>'Indikator Kinerja','target'=>'Target','satuan'=>'Satuan','program_kegiatan'=>'Program/Kegiatan','sub_kegiatan'=>'Sub Kegiatan','anggaran'=>'Anggaran'],'widths'=>['nomor_dokumen'=>11,'sasaran_kinerja'=>17,'indikator_kinerja'=>18,'target'=>7,'satuan'=>7,'program_kegiatan'=>15,'sub_kegiatan'=>15,'anggaran'=>10],'sql'=>'SELECT p.nomor_dokumen,d.sasaran_kinerja,d.indikator_kinerja,d.target,d.satuan,d.program_kegiatan,CONCAT_WS(" — ",d.kd_sub_keg,r.uraian) sub_kegiatan,d.anggaran FROM perjanjian_kinerja_detail_neo d JOIN perjanjian_kinerja_neo p ON p.id=d.perjanjian_kinerja_id LEFT JOIN rekening_kegiatan r ON r.kode COLLATE utf8mb4_general_ci=d.kd_sub_keg COLLATE utf8mb4_general_ci AND r.kd_wilayah COLLATE utf8mb4_general_ci=d.kd_wilayah COLLATE utf8mb4_general_ci WHERE d.kd_wilayah=? AND d.kd_opd=? AND d.tahun=? AND d.is_deleted=0 ORDER BY p.nomor_dokumen,d.nomor_urut'],
       'pengukuran_kinerja'=>['title'=>'PENGUKURAN KINERJA','columns'=>['indikator_kinerja'=>'Indikator Kinerja','periode_label'=>'Periode','target_periode'=>'Target','realisasi_periode'=>'Realisasi','capaian_persen'=>'Capaian (%)','analisis_capaian'=>'Analisis Capaian','kendala'=>'Kendala','tindak_lanjut'=>'Tindak Lanjut'],'widths'=>['indikator_kinerja'=>20,'periode_label'=>9,'target_periode'=>8,'realisasi_periode'=>8,'capaian_persen'=>8,'analisis_capaian'=>18,'kendala'=>14,'tindak_lanjut'=>15],'sql'=>'SELECT d.indikator_kinerja,CONCAT(u.periode," ",u.nomor_periode) periode_label,u.target_periode,u.realisasi_periode,u.capaian_persen,u.analisis_capaian,u.kendala,u.tindak_lanjut FROM pengukuran_kinerja_neo u JOIN perjanjian_kinerja_detail_neo d ON d.id=u.perjanjian_kinerja_detail_id WHERE u.kd_wilayah=? AND u.kd_opd=? AND u.tahun=? AND u.is_deleted=0 ORDER BY d.indikator_kinerja,u.periode,u.nomor_periode'],
       'evaluasi_renstra'=>['title'=>'EVALUASI KINERJA RENSTRA','columns'=>['indikator'=>'Indikator','target_kumulatif'=>'Target Kumulatif','realisasi_kumulatif'=>'Realisasi Kumulatif','capaian_persen'=>'Capaian (%)','pagu_anggaran'=>'Pagu','realisasi_anggaran'=>'Realisasi Anggaran','faktor_pendorong'=>'Pendorong','faktor_penghambat'=>'Penghambat','tindak_lanjut'=>'Tindak Lanjut'],'widths'=>['indikator'=>18,'target_kumulatif'=>8,'realisasi_kumulatif'=>8,'capaian_persen'=>8,'pagu_anggaran'=>11,'realisasi_anggaran'=>11,'faktor_pendorong'=>12,'faktor_penghambat'=>12,'tindak_lanjut'=>12],'sql'=>'SELECT indikator,target_kumulatif,realisasi_kumulatif,capaian_persen,pagu_anggaran,realisasi_anggaran,faktor_pendorong,faktor_penghambat,tindak_lanjut FROM evaluasi_renstra_neo WHERE kd_wilayah=? AND kd_opd=? AND tahun_evaluasi=? AND is_deleted=0 ORDER BY indikator'],
