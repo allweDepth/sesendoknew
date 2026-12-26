@@ -109,10 +109,16 @@ class BaseCrudModule {
 	 */
 	renderLayout() {
 		let menuHtml = "";
+		const params = new URLSearchParams(window.location.search);
+		const table = params.get("tbl");
+		const request = params.get("req");
+		const activeItem = (request === null ? null : this.menuItems.find(
+			item => item.tbl === table && String(item.req) === request
+		)) ?? this.menuItems.find(item => item.tbl === table) ?? this.menuItems[0];
 
-		this.menuItems.forEach((item, index) => {
+		this.menuItems.forEach((item) => {
 			menuHtml += `
-            <a class="item ${index === 0 ? "active" : ""}" 
+            <a class="item ${item === activeItem ? "active" : ""}"
               data-tbl="${item.tbl}"
               ${item.req !== undefined ? `data-req="${item.req}"` : ``}>
               ${item.label}
@@ -279,7 +285,7 @@ INISIALISASI TABLE
 		const policy = window.moduleMutationPolicy?.(tbl, this.state.req);
 		const addButtons = policy && !policy.add ? "" : `
 			<button class="ui button" data-ui="open-form" data-container="flyout" data-action="add" data-tbl="${tbl}" ${reqAttr}><i class="plus icon"></i></button>
-			${policy && !policy.import ? "" : `<button class="ui button" data-ui="open-form" data-container="flyout" data-action="${importType}" data-tbl="${tbl}" ${reqAttr}><i class="${importIcon} icon"></i></button>`}`;
+			${policy && !policy.import ? "" : `<button class="ui button" title="Impor Excel" aria-label="Impor Excel" data-ui="open-form" data-container="flyout" data-action="${importType}" data-tbl="${tbl}" ${reqAttr}><i class="${importIcon} icon"></i></button>`}`;
 		return `
         <div class="ui right floated basic icon buttons" style="margin-top:10px;">
             ${addButtons}

@@ -140,6 +140,7 @@ return [
     */
   '/renstra'                => ['RenstraController', 'index'],
   '/renstra/import'         => ['RenstraController', 'importExcel'],
+  '/renstra/template'       => ['RenstraController', 'template'],
   '/renstra/export_pdf'     => ['RenstraController', 'exportPdf'],
   '/renstra/export_excel'   => ['RenstraController', 'exportExcel'],
 

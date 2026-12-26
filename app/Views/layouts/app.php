@@ -469,7 +469,7 @@
   <!-- JS -->
   <script>
     window.ASSET_VERSION =
-      "<?= (string)max((int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/referensi.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/wallchat.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/messenger.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/app.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/pengaturan.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/anggaran-document.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/profil.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/kepegawaian.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/kontrak.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/laporan-keuangan.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/core/validation-engine.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/core/toast.js')) ?>";
+      "<?= (string)max((int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/renstra.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/referensi.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/wallchat.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/messenger.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/app.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/pengaturan.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/anggaran-document.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/profil.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/kepegawaian.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/kontrak.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/laporan-keuangan.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/core/validation-engine.js'), (int)@filemtime(__DIR__ . '/../../../public/assets/js/core/toast.js')) ?>";
     window.USER_ROLE = "<?= $_SESSION['user']['type_user'] ?? '' ?>";
   </script>
   <script>
@@ -526,7 +526,7 @@
   <script src="/assets/js/engine/flyout-controller.js"></script>
   <script src="/assets/js/engine/dropdown_engine.js"></script>
   <!-- ================= MODULES ================= -->
-  <script src="/assets/js/modules/base-crud-module.js"></script>
+  <script src="/assets/js/modules/base-crud-module.js?v=<?= (int)@filemtime(__DIR__ . '/../../../public/assets/js/modules/base-crud-module.js') ?>"></script>
 
   <!-- ================= APP CORE ================= -->
   <script src="<?= asset_url('/assets/js/modules/contract-addendum.js') ?>"></script>

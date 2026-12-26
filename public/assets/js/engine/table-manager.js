@@ -243,6 +243,7 @@ AMBIL LIMIT TERBARU DARI NAVBAR
 					item.prop?.table !== false &&
 					(!item.prop.roles || item.prop.roles.includes(window.USER_ROLE)) &&
 					(!availableKeys.size || availableKeys.has(item.prop.name)) &&
+					(!config.table?.onlyColumns || config.table.columnOrder.includes(item.prop.name)) &&
 					!["divider", "header", "fieldHidden", "fieldCustom"].includes(item.tag),
 			)
 			.map((item) => ({
@@ -253,7 +254,12 @@ AMBIL LIMIT TERBARU DARI NAVBAR
 				format: item.prop.format || (/(nilai|jumlah|total|pagu|harga|anggaran)/i.test(item.prop.name) ? "currency" : null),
 				priority: Number(item.prop.tablePriority || 0),
 				width: item.prop.tableWidth || this.inferColumnWidth(item.prop.name),
+				...config.table?.presentation?.[item.prop.name],
 			}));
+		for (const key of config.table?.computedColumns ?? []) {
+			if (availableKeys.size && !availableKeys.has(key)) continue;
+			candidates.push({key, ...config.table.presentation[key]});
+		}
 		const columnOrder = config.table?.columnOrder || [];
 		if (columnOrder.length) {
 			const order = new Map(columnOrder.map((key, index) => [key, index]));
@@ -298,12 +304,13 @@ AMBIL LIMIT TERBARU DARI NAVBAR
 		let html = "<tr>";
 
 		columns.forEach((col) => {
-			const active = this.sortBy === col.key;
+			const sortKey = col.sortKey || col.key;
+			const active = this.sortBy === sortKey;
 			const direction = active ? this.sortDir : "none";
 			const label = Array.isArray(col.labelLines)
 				? col.labelLines.map(line => this.escapeHtml(line)).join("<br>")
 				: this.escapeHtml(col.label);
-			html += `<th class="table-sortable table-col-${col.width} ${active ? `sorted ${this.sortDir === "asc" ? "ascending" : "descending"}` : ""}" data-sort-key="${this.escapeHtml(col.key)}" aria-sort="${direction === "none" ? "none" : direction === "asc" ? "ascending" : "descending"}" tabindex="0">${label}<i class="sort icon" aria-hidden="true"></i></th>`;
+			html += `<th class="table-sortable table-col-${col.width} ${active ? `sorted ${this.sortDir === "asc" ? "ascending" : "descending"}` : ""}" data-sort-key="${this.escapeHtml(sortKey)}" aria-sort="${direction === "none" ? "none" : direction === "asc" ? "ascending" : "descending"}" tabindex="0">${label}<i class="sort icon" aria-hidden="true"></i></th>`;
 		});
 
 		if (this.showActions) html += "<th class='collapsing table-action-column'>Aksi</th>";
@@ -319,6 +326,47 @@ AMBIL LIMIT TERBARU DARI NAVBAR
 			- currency
 			- status badge
 		===================================================== */
+	formatFriendlyCell(row, col) {
+		const text = value => this.escapeHtml(value ?? "");
+		let value = row[col.displayKey || col.key];
+		if (col.format === "period") {
+			const number = Number(value);
+			const roman = ["I", "II", "III", "IV"][number - 1];
+			const year = row.tahun ? " " + row.tahun : "";
+			if (col.key === "triwulan" || row.periode === "triwulanan") value = roman && "Triwulan " + roman + year;
+			else if (row.periode === "semesteran") value = number >= 1 && number <= 2 && "Semester " + roman + year;
+			else if (row.periode === "tahunan") value = row.tahun && "Tahunan " + row.tahun;
+			else if (row.periode === "bulanan") value = number >= 1 && number <= 12 && new Intl.DateTimeFormat("id-ID", {month:"long", timeZone:"UTC"}).format(new Date(Date.UTC(2000,number - 1,1))) + year;
+		}
+		const quantity = number => {
+			if (number == null || number === "" || !Number.isFinite(Number(number))) return "-";
+			const unit = col.showUnit === false ? "" : (col.unit === "percent" ? "%" : String(row.satuan ?? "").trim());
+			const formatted = new Intl.NumberFormat("id-ID", {
+				minimumFractionDigits:col.minimumFractionDigits ?? 0,
+				maximumFractionDigits:4
+			}).format(Number(number));
+			return text(formatted + (unit === "%" ? "%" : unit ? " " + unit : ""));
+		};
+		if (col.format === "targetYears") {
+			const entries = Array.from({length:5}, (_, index) => [index + 1,row["target_t" + (index + 1)]]);
+			if (entries.every(([, item]) => item == null || item === "")) return "-";
+			const startYear = Number(row.tahun_mulai_renstra);
+			const calendarYears = Number.isInteger(startYear) && startYear >= 1901;
+			const timeline = `<dl>${entries.map(([year,item]) => {
+				const label = calendarYears ? startYear + year - 1 : `Tahun ke-${year}`;
+				return `<dt>${label}</dt><dd>${quantity(item)}</dd>`;
+			}).join("")}</dl>`;
+			return calendarYears
+				? `<div class="table-target-years">${timeline}</div>`
+				: `<details class="table-target-years"><summary>Lihat target</summary>${timeline}</details>`;
+		}
+		if (col.format === "quantity") return quantity(value);
+		if (col.values) value = col.values[value] ?? value;
+		const detail = (col.detailKeys || []).map(key => row[key]).filter(item => item != null && item !== "" && item !== value).map(text).join(" · ");
+		const primary = value == null || value === "" || value === false ? "-" : this.formatValue(value, col.format, col.options);
+		return detail ? `${primary}<small class="table-cell-detail">${detail}</small>` : primary;
+	}
+
 	formatValue(value, format, options) {
 		if (value == null) return "";
 
@@ -448,8 +496,8 @@ AMBIL LIMIT TERBARU DARI NAVBAR
 			}
 			columns.forEach((col) => {
 				let value = row[col.key] ?? "";
-				value = this.state.tbl === "perjanjian_kinerja_detail" && value === ""
-					? "-"
+				value = window.UIConfig?.[this.state.req || this.state.tbl]?.table?.friendly
+					? this.formatFriendlyCell(row, col)
 					: this.formatValue(value, col.format, col.options);
 				if (["riwayat_jabatan","riwayat_pangkat"].includes(this.state.tbl)) {
 					if (col.key === "pegawai_id") value = this.escapeHtml(row.nama_pegawai || row.pegawai_id) + `<div class="ui small grey text">${this.escapeHtml(row.nip_pegawai || "")}</div>`;
@@ -488,8 +536,8 @@ AMBIL LIMIT TERBARU DARI NAVBAR
 			const editButton = mutationPolicy && !mutationPolicy.edit ? "" : `<button class="ui button"
 							data-ui="open-form" data-action="${action}" data-tbl="${this.state.tbl}" ${customAttr}
 							${this.state.req ? `data-req="${this.state.req}"` : ``} ${this.mode === "modal" ? `data-container="modal"` : ""}
-							data-id="${id}"><i class="blue edit icon"></i></button>`;
-			const deleteButton = mutationPolicy && !mutationPolicy.delete ? "" : `<button class="ui red button" data-action="delete" ${this.state.req ? `data-req="${this.state.req}"` : ``}><i class="red trash icon"></i></button>`;
+							data-id="${id}" title="Edit" aria-label="Edit"><i class="blue edit icon" aria-hidden="true"></i></button>`;
+			const deleteButton = mutationPolicy && !mutationPolicy.delete ? "" : `<button class="ui red button" title="Hapus" aria-label="Hapus" data-action="delete" ${this.state.req ? `data-req="${this.state.req}"` : ``}><i class="red trash icon"></i></button>`;
 			html += `
 					<td class="collapsing table-action-column">
 						<div class="ui mini basic icon buttons">

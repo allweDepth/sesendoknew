@@ -28,7 +28,7 @@ $(document).ready(function () {
 		if (path.startsWith("/referensi")) {
 			if (["iku_opd","pohon_kinerja","perjanjian_kinerja","perjanjian_kinerja_detail","pengukuran_kinerja","evaluasi_renstra","evaluasi_renja","renja_kinerja"].includes(tbl)) {
 				const allowed=["admin_opd","kepala_opd","pa_kpa"].includes(role);
-				return {add:allowed,edit:allowed,delete:allowed,import:false};
+				return {add:allowed,edit:allowed,delete:allowed,import:allowed && tbl === "iku_opd"};
 			}
 			if (tbl === "organisasi") return result(role === "admin_wilayah");
 			if (tbl === "wilayah") return result(role === "super_admin");

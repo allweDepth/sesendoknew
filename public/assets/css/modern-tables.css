@@ -273,3 +273,30 @@ body.dark-mode .modern-data-table tbody tr:hover { background: #263449 !importan
 }
 .budget-action-popover .item:hover,
 .budget-action-popover .item:focus-visible { background: #eef5fc; }
+
+.modern-data-table .table-cell-detail {
+  display: block;
+  margin-top: .28rem;
+  color: inherit;
+  opacity: .78;
+  font-size: .85em;
+}
+
+.modern-data-table .table-target-years summary {
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.modern-data-table .table-target-years dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  margin: .5rem 0 0;
+  gap: .25rem .75rem;
+  font-size: .9em;
+}
+
+.modern-data-table .table-target-years dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

@@ -73,6 +73,34 @@ class SakipReportService
             ORDER BY p.parent_id,p.id",
             [$wilayah,$opd,$year,$effectiveDate,$effectiveDate,$effectiveDate,$effectiveDate,$wilayah,$opd,$year]
         )->fetchAll();
+        $roots=array_values(array_filter($nodes,static fn($node)=>empty($node['parent_id']) && !empty($node['iku_id'])));
+        $resolver=new PerformanceAgreementBudget($this->db,[$wilayah,$opd,$year]);
+        $paths=$resolver->treeSubactivityCodes(array_column($roots,'id'));
+        if(array_filter($paths)){
+            $draft=array_filter($roots,static fn($node)=>$node['status']==='draft')!==[];
+            $budget=$resolver->subactivities('dpa',!$draft);
+            $ikuById=array_column($ikus,null,'id');
+            $rows=[];
+            foreach($roots as $root){
+                $iku=$ikuById[$root['iku_id']]??[];
+                $row=[
+                    'kode_iku'=>$iku['kode_iku']??$root['kode_kinerja'],
+                    'sasaran_kinerja'=>$iku['kode_iku']??$root['kode_kinerja'],
+                    'indikator_kinerja'=>$root['indikator']?:$root['uraian_kinerja'],
+                    'target'=>$root['target'],
+                    'satuan'=>$root['satuan'],
+                    'sumber_anggaran'=>'dpa',
+                ];
+                $rows[]=$resolver->resolve($row,'dpa',$budget,$paths[$root['id']]??[]);
+            }
+            $pdf=$this->newPdf('L','Pohon Kinerja');
+            $this->heading($pdf,'POHON KINERJA TAHUN '.$year);
+            $pdf->SetFont('helvetica','',9);
+            $pdf->MultiCell(0,6,'Indikator dan target tahun '.$year.'. Padanan program, kegiatan, dan subkegiatan tercantum pada rincian pagu '.($draft?'draf ':'').'DPA.',0,'L');
+            $this->renderAgreementTable($pdf,$rows,'Kode Indikator');
+            $this->renderAgreementAllocationDetails($pdf,$rows,'DPA',$draft);
+            return $pdf->Output('','S');
+        }
         $activities=$this->db->query('SELECT r.*,COALESCE(k.uraian,r.kd_sub_keg) nama_sub_kegiatan FROM renja_sub_kegiatan_kinerja_neo r LEFT JOIN rekening_kegiatan k ON k.kode COLLATE utf8mb4_general_ci=r.kd_sub_keg COLLATE utf8mb4_general_ci AND k.kd_wilayah COLLATE utf8mb4_general_ci=r.kd_wilayah COLLATE utf8mb4_general_ci WHERE r.kd_wilayah=? AND r.kd_opd=? AND r.tahun=? AND r.is_deleted=0 ORDER BY r.kd_sub_keg',[$wilayah,$opd,$year])->fetchAll();
         $byIku=[];$children=[];$nodeById=[];$activityByNode=[];
         foreach($nodes as $node){$nodeById[(int)$node['id']]=$node;if(!empty($node['iku_id']))$byIku[(int)$node['iku_id']][]=$node;if(!empty($node['parent_id']))$children[(int)$node['parent_id']][]=$node;}
@@ -117,7 +145,18 @@ class SakipReportService
         $budget=$this->agreementBudgetRows($agreement);
         $details=$this->agreementDetails($agreement,$budget['subactivities']);
         $sections=[];
-        foreach($details as $detail)$sections[(string)$detail['bagian']][]=$detail;
+        foreach($details as &$detail){
+            $allocations=$detail['rincian_pagu']??[];
+            $detail['rincian_pagu']=array_values(array_filter(
+                $allocations,static fn($sub)=>(float)$sub['anggaran']!==0.0
+            ));
+            $amount=$detail['anggaran']??null;
+            if(!$detail['rincian_pagu'] && ($allocations || ($amount!==null && (float)$amount===0.0))){
+                $detail['anggaran']=$detail['program_kegiatan']=$detail['nama_sub_kegiatan']=null;
+            }
+            $sections[(string)$detail['bagian']][]=$detail;
+        }
+        unset($detail);
         $misaligned=$this->db->query(
             "SELECT COUNT(*) jumlah FROM perjanjian_kinerja_detail_neo
              WHERE perjanjian_kinerja_id=? AND kd_wilayah=? AND kd_opd=? AND tahun=?
@@ -130,38 +169,33 @@ class SakipReportService
 
         $this->renderAgreementCoverPage($pdf,$agreement,$signatories);
 
-        $this->renderAgreementSection($pdf,'SASARAN DAN INDIKATOR KINERJA', $sections['utama']??[]);
-        $additional=$sections['indikator_tambahan']??[];
-        if($additional){
-            $this->renderAgreementSection($pdf,'INDIKATOR KINERJA TAMBAHAN',$additional);
-        }else{
-            $this->agreementSubheading($pdf,'INDIKATOR KINERJA TAMBAHAN');
-            $this->renderAgreementTable($pdf,[]);
-        }
-        $pdf->AddPage('P');
-        $this->heading($pdf,'INDIKATOR KINERJA KUNCI, GEOGRAFI, DEMOGRAFI, DAN LAINNYA');
-        $appendixLabels=[
-            'ikk'=>'INDIKATOR KINERJA KUNCI',
+        $this->renderAgreementIndicatorPage($pdf,$year,'SASARAN DAN INDIKATOR KINERJA','utama',$basis,[
+            ''=>$sections['utama']??[],
+        ]);
+        $this->renderAgreementIndicatorPage($pdf,$year,'INDIKATOR KINERJA TAMBAHAN','tambahan',$basis,[
+            ''=>$sections['indikator_tambahan']??[],
+        ]);
+        $otherGroups=[];
+        foreach([
+            'geografi_demografi'=>'ASPEK GEOGRAFI DAN DEMOGRAFI',
             'geografi'=>'ASPEK GEOGRAFI',
             'demografi'=>'ASPEK DEMOGRAFI',
-            'geografi_demografi'=>'ASPEK GEOGRAFI DAN DEMOGRAFI',
+            'ikk'=>'INDIKATOR KINERJA KUNCI',
             'lainnya'=>'INDIKATOR LAINNYA',
-        ];
-        foreach($appendixLabels as $key=>$label){
-            $pdf->SetFont('helvetica','B',9);
-            $pdf->Cell(0,5,$label,0,1,'L');
-            $this->renderAgreementTable($pdf,$sections[$key]??[]);
-            $pdf->Ln(1);
+        ] as $key=>$label){
+            if(!empty($sections[$key]))$otherGroups[$label]=$sections[$key];
         }
+        $this->renderAgreementIndicatorPage($pdf,$year,'INDIKATOR KINERJA KUNCI, GEOGRAFI, DEMOGRAFI, DAN LAINNYA','kelompok',$basis,$otherGroups);
 
         $pdf->AddPage('P');
+        $draftBudget = $budget['is_draft'];
         $this->heading($pdf,'PROGRAM DAN PAGU '.$basis.' TAHUN '.$year);
         $pdf->SetFont('helvetica','',8);
-        if(!empty($budget['approval'])) {
+        if(!$draftBudget && !empty($budget['approval'])) {
             $pdf->MultiCell(0,5,'Dasar: '.$basis.' '.$budget['approval']['nomor'].' tanggal '.$this->indonesianDate((string)$budget['approval']['tanggal']).' (DISAHKAN).',0,'L');
         }
         $this->renderAgreementBudgetTable($pdf,$budget['rows']);
-        $this->renderAgreementAllocationDetails($pdf,$details,$basis);
+        $this->renderAgreementAllocationDetails($pdf,$details,$basis,false);
         return $pdf->Output('','S');
     }
 
@@ -265,13 +299,9 @@ class SakipReportService
                  ORDER BY status_aktif DESC,id DESC LIMIT 1
              ) active ON 1=1
              WHERE i.kd_wilayah=? AND i.kd_opd=? AND i.is_deleted=0
-                 AND EXISTS (
-                     SELECT 1 FROM renstra_neo active_renstra
-                     WHERE active_renstra.id=i.renstra_id AND active_renstra.status="aktif"
-                         AND active_renstra.is_deleted=0
-                 )
+                 AND rs.status="aktif" AND ? BETWEEN rp.periode_mulai AND rp.periode_selesai
              ORDER BY FIELD(i.jenis_indikator,"utama","kunci","tambahan","geografi","demografi","geografi_demografi","lainnya"),i.kode_iku',
-            [$wilayah,$year,$year,$wilayah,$opd]
+            [$wilayah,$year,$year,$wilayah,$opd,$year]
         )->fetchAll();
         foreach($ikus as &$iku){
             $index=$year-(int)($iku['periode_mulai']??0)+1;
@@ -306,8 +336,10 @@ class SakipReportService
             "SELECT COUNT(*) total,SUM(i.status IN ('ditetapkan','direviu')) ditetapkan
              FROM iku_opd_neo i
              JOIN renstra_neo r ON r.id=i.renstra_id AND r.status='aktif' AND r.is_deleted=0
-             WHERE i.kd_wilayah=? AND i.kd_opd=? AND i.is_deleted=0 AND i.jenis_indikator='utama'",
-            [$wilayah,$opd]
+             JOIN periode_rpjmd p ON p.id=r.periode_id AND p.kd_wilayah COLLATE utf8mb4_general_ci=r.kd_wilayah COLLATE utf8mb4_general_ci
+             WHERE i.kd_wilayah=? AND i.kd_opd=? AND i.is_deleted=0 AND i.jenis_indikator='utama'
+               AND ? BETWEEN p.periode_mulai AND p.periode_selesai",
+            [$wilayah,$opd,$year]
         )->fetch();
         $tree=$this->db->query(
             'SELECT COUNT(*) jumlah FROM pohon_kinerja_neo
@@ -488,22 +520,90 @@ class SakipReportService
         return ['id'=>(int)$row['id'],'pegawai_id'=>(int)$row['pegawai_id'],'parent_id'=>(int)($row['parent_id']??0),'parent_kd_opd'=>(string)($row['parent_kd_opd']??''),'jabatan'=>(string)$row['nama_jabatan'],'nama'=>implode(' ',$parts),'nip'=>trim((string)($row['nip']??''))];
     }
 
-    private function renderAgreementSection(TCPDF $pdf,string $title,array $rows):void
+    private function renderAgreementIndicatorPage(TCPDF $pdf,int $year,string $title,string $layout,string $basis,array $groups):void
     {
         $pdf->AddPage('P');
-        $this->heading($pdf,$title);
-        $this->renderAgreementTable($pdf,$rows);
-    }
+        $this->heading($pdf,'PERJANJIAN KINERJA TAHUN '.$year);
+        $pdf->SetFont('helvetica','B',9);
+        $pdf->MultiCell(0,5,$title,0,'C');
 
-    private function agreementSubheading(TCPDF $pdf,string $title):void
-    {
-        if($pdf->getPageHeight()-$pdf->getBreakMargin()-$pdf->GetY()<38){
-            $pdf->AddPage('P');
-        }else{
-            $pdf->Ln(5);
+        $primary=$layout==='utama';
+        $grouped=$layout==='kelompok';
+        $indicatorWidth=$primary?34:($grouped?60:76);
+        $targetWidth=$primary?14:($grouped?17:18);
+        $amountWidth=$grouped?34:$targetWidth;
+        $headingStyle='background-color:#eaf2f6;font-weight:bold';
+        $html='<table width="100%" border="1" cellpadding="3"><thead><tr style="'.$headingStyle.'">'
+            .'<th width="6%">No.</th>';
+        if($primary)$html.='<th width="22%">TUJUAN</th><th width="24%">SASARAN</th>';
+        $html.='<th width="'.$indicatorWidth.'%">INDIKATOR</th><th width="'.$amountWidth.'%"'
+            .($grouped?' colspan="2"':'').'>Target</th></tr></thead><tbody>';
+        $descriptionColumns=$primary?3:1;
+        $descriptionWidth=94-$amountWidth;
+        $totalColumns=1+$descriptionColumns+($grouped?2:1);
+        $letter=ord('A');
+        $hasRows=false;
+        foreach($groups as $group=>$rows){
+            if($group!==''){
+                $html.='<tr nobr="true" style="'.$headingStyle.'"><td width="6%">'.chr($letter++).'</td><td colspan="'
+                    .($totalColumns-1).'" width="94%">'.$this->e($group).'</td></tr>';
+            }
+            foreach($rows as $index=>$row){
+                $hasRows=true;
+                $indicator=$row['indikator_kinerja'];
+                if(!empty($row['kode_iku']))$indicator=$row['kode_iku'].' — '.$indicator;
+                $unit=trim((string)($row['satuan']??''));
+                $target=$this->number($row['target']);
+                if($layout==='tambahan' && is_numeric($row['target'])){
+                    $target=rtrim(rtrim(number_format((float)$row['target'],4,',','.'),'0'),',');
+                }
+                if(!$grouped && $unit!==''){
+                    if($primary)$indicator.=' ('.$unit.')';
+                    if($unit==='%')$target.='%';
+                    elseif(!$primary)$target.=' '.$unit;
+                }
+                $html.='<tr nobr="true" style="background-color:#f1f5f9"><td width="6%" align="center">'.($index+1).'</td>';
+                if($primary){
+                    $html.='<td width="22%">'.$this->e($row['nama_tujuan']??'').'</td>'
+                        .'<td width="24%">'.$this->e($row['sasaran_kinerja']).'</td>';
+                }
+                $html.='<td width="'.$indicatorWidth.'%"><b>'.$this->e($indicator).'</b></td>'
+                    .'<td width="'.$targetWidth.'%" align="right"><b>'.$this->e($target).'</b></td>';
+                if($grouped)$html.='<td width="'.$targetWidth.'%">'.$this->e($unit).'</td>';
+                $html.='</tr>';
+                $allocations=$row['rincian_pagu']??[];
+                if(!$allocations && (($row['anggaran']??null)!==null || !empty($row['program_kegiatan']) || !empty($row['nama_sub_kegiatan']))){
+                    $description=implode('<br>',array_map(fn($value)=>$this->e($value),array_filter([
+                        $row['program_kegiatan']??'',$row['nama_sub_kegiatan']??'',
+                    ])));
+                    $amount=isset($row['anggaran'])?'Rp '.number_format((float)$row['anggaran'],0,',','.'):'';
+                    $html.='<tr nobr="true"><td width="6%"></td><td colspan="'.$descriptionColumns.'" width="'.$descriptionWidth.'%">'
+                        .$description.'</td><td '.($grouped?'colspan="2" ':'').'width="'.$amountWidth.'%" align="right">'.$amount.'</td></tr>';
+                }
+                $previousProgram=$previousActivity=null;
+                foreach($allocations as $sub){
+                    $description='';
+                    if($sub['kode_program']!==$previousProgram){
+                        $program=PerformanceAgreementBudget::label($sub['kode_program'],$sub['nama_program']);
+                        $description.='<b>Program</b> '.$this->e($program).'<br>';
+                        $previousActivity=null;
+                    }
+                    if($sub['kode_kegiatan']!==$previousActivity){
+                        $activity=PerformanceAgreementBudget::label($sub['kode_kegiatan'],$sub['nama_kegiatan']);
+                        $description.='<b>Kegiatan</b> '.$this->e($activity).'<br>';
+                    }
+                    $description.='<b>Sub Kegiatan</b> '.$this->e(PerformanceAgreementBudget::label($sub['kd_sub_keg'],$sub['uraian']));
+                    $html.='<tr nobr="true"><td width="6%"></td><td colspan="'.$descriptionColumns.'" width="'.$descriptionWidth.'%">'
+                        .$description.'</td><td '.($grouped?'colspan="2" ':'').'width="'.$amountWidth.'%" align="right">'
+                        .$this->e($basis).'<br>Rp '.number_format((float)$sub['anggaran'],0,',','.').'</td></tr>';
+                    $previousProgram=$sub['kode_program'];
+                    $previousActivity=$sub['kode_kegiatan'];
+                }
+            }
         }
-        $pdf->SetFont('helvetica','B',10);
-        $pdf->Cell(0,6,$title,0,1,'L');
+        if(!$hasRows)$html.='<tr><td colspan="'.$totalColumns.'" width="100%" align="center">—</td></tr>';
+        $pdf->SetFont('helvetica','',8);
+        $pdf->writeHTML($html.'</tbody></table>',true,false,true,false,'');
     }
 
     private function renderAgreementCoverPage(TCPDF $pdf,array $agreement,array $signatories):void
@@ -539,7 +639,12 @@ class SakipReportService
         $pdf->SetXY($left,$y+1);
         $pdf->SetFont('times','B',13);
         $pdf->MultiCell($width,7,'PERJANJIAN KINERJA TAHUN '.(int)$agreement['tahun'],0,'C');
-        $y=$pdf->GetY()+7;
+        if ($agreement['status'] === 'draft') {
+            $pdf->SetFont('times','B',9);
+            $number = (string)$agreement['nomor_dokumen'];
+            $pdf->Cell($width,5,str_starts_with($number,'DRAF/') ? $number : 'DRAF '.$number,0,1,'C');
+        }
+        $y=$pdf->GetY()+($agreement['status'] === 'draft' ? 2 : 7);
 
         $pdf->SetFont('times','',11);
         $pdf->SetXY($left+7,$y);
@@ -628,17 +733,17 @@ class SakipReportService
         return $pdf->GetY();
     }
 
-    private function renderAgreementTable(TCPDF $pdf,array $rows):void
+    private function renderAgreementTable(TCPDF $pdf,array $rows,string $contextLabel='Sasaran / Aspek'):void
     {
         $columns=[
             'nomor'=>['label'=>'No.','width'=>7],
-            'sasaran_kinerja'=>['label'=>'Sasaran / Aspek','width'=>15],
+            'sasaran_kinerja'=>['label'=>$contextLabel,'width'=>15],
             'indikator_kinerja'=>['label'=>'Indikator Kinerja','width'=>22],
             'target'=>['label'=>'Target','width'=>8],
             'satuan'=>['label'=>'Satuan','width'=>9],
             'program_kegiatan'=>['label'=>'Program / Kegiatan','width'=>13],
             'nama_sub_kegiatan'=>['label'=>'Sub Kegiatan','width'=>11],
-            'anggaran'=>['label'=>'Pagu','width'=>15],
+            'anggaran'=>['label'=>'Pagu Dukungan','width'=>15],
         ];
         $html='<table border="1" cellpadding="2" width="100%"><thead><tr style="background-color:#d9eaf3;font-weight:bold">';
         foreach($columns as $column)$html.='<th width="'.$column['width'].'%">'.$this->e($column['label']).'</th>';
@@ -647,6 +752,12 @@ class SakipReportService
             $html.='<tr><td width="'.$columns['nomor']['width'].'%" align="center">'.($index+1).'</td>';
             foreach(array_slice($columns,1,null,true) as $field=>$column){
                 $value=$row[$field]??'';
+                if($field==='indikator_kinerja' && $contextLabel==='Sasaran / Aspek' && !empty($row['kode_iku'])){
+                    $value=$row['kode_iku'].' — '.$value;
+                }
+                if ($field==='program_kegiatan' && count($row['program_pendukung'] ?? [])>1) {
+                    $value=count($row['program_pendukung']).' program, '.$row['jumlah_kegiatan_pendukung'].' kegiatan (lihat rincian)';
+                }
                 if($field==='nama_sub_kegiatan' && !empty($row['rincian_pagu']) && empty($row['kd_sub_keg'])){
                     $value=count($row['rincian_pagu']).' subkegiatan (lihat rincian pagu)';
                 }
@@ -685,38 +796,53 @@ class SakipReportService
              ORDER BY tanggal DESC,urutan DESC,id DESC LIMIT 1",
             [$wilayah,$opd,$year,$agreement['tanggal_dokumen']]
         )->fetch()?:null;
-        $subactivities=(new PerformanceAgreementBudget($this->db,[$wilayah,$opd,$year]))->subactivities($basis);
+        $draft = $agreement['status']==='draft';
+        $subactivities=(new PerformanceAgreementBudget($this->db,[$wilayah,$opd,$year]))->subactivities($basis,!$draft);
+        return ['approval'=>$approval,'rows'=>$this->agreementBudgetPrograms($subactivities),'subactivities'=>$subactivities,'is_draft'=>$draft];
+    }
+
+    private function agreementBudgetPrograms(array $subactivities): array
+    {
         $programs=[];
         foreach($subactivities as $sub){
             $code=$sub['kode_program'];
             $programs[$code]??=['kode_program'=>$code,'program_kegiatan'=>$sub['nama_program'] ?? $code,'anggaran'=>0];
             $programs[$code]['anggaran']+=$sub['anggaran'];
         }
-        return ['approval'=>$approval,'rows'=>array_values($programs),'subactivities'=>$subactivities];
+        return array_values($programs);
     }
 
-    private function renderAgreementAllocationDetails(TCPDF $pdf,array $details,string $basis):void
+    private function renderAgreementAllocationDetails(TCPDF $pdf,array $details,string $basis,bool $draft):void
     {
-        $details=array_filter($details,static fn(array $row):bool=>!empty($row['rincian_pagu']));
-        if(!$details)return;
-
-        $this->agreementSubheading($pdf,'RINCIAN PAGU '.$basis.' PENDUKUNG INDIKATOR');
-        $pdf->SetFont('helvetica','',8);
-        $pdf->MultiCell(0,5,'Rincian berasal dari subkegiatan yang disetujui dan dikunci. Pagu program pendukung dapat digunakan bersama dan tidak dijumlahkan antarindikator.',0,'L');
-        $html='<table border="1" cellpadding="2" width="100%"><thead><tr style="background-color:#d9eaf3;font-weight:bold">'
-            .'<th width="13%">Indikator</th><th width="30%">Program / Kegiatan</th>'
-            .'<th width="42%">Subkegiatan</th><th width="15%">Pagu</th></tr></thead><tbody>';
+        $covered=[];
         foreach($details as $row){
             $label=$row['kode_iku']?:$row['indikator_kinerja'];
-            foreach($row['rincian_pagu'] as $sub){
-                $program=PerformanceAgreementBudget::label($sub['kode_program'],$sub['nama_program']);
-                $activity=PerformanceAgreementBudget::label($sub['kode_kegiatan'],$sub['nama_kegiatan']);
-                $name=PerformanceAgreementBudget::label($sub['kd_sub_keg'],$sub['uraian']);
-                $html.='<tr nobr="true"><td width="13%">'.$this->e($label).'</td><td width="30%">'
-                    .$this->e($program).'<br>'.$this->e($activity).'</td><td width="42%">'.$this->e($name)
-                    .'</td><td width="15%" align="right">Rp '.number_format((float)$sub['anggaran'],0,',','.').'</td></tr>';
+            foreach($row['rincian_pagu'] ?? [] as $sub){
+                $code=$sub['kd_sub_keg'];
+                $covered[$code]??=$sub+['indikator'=>[]];
+                $covered[$code]['indikator'][$label]=true;
             }
         }
+        if(!$covered)return;
+        ksort($covered,SORT_STRING);
+
+        $pdf->AddPage('P');
+        $this->heading($pdf,'RINCIAN PAGU '.($draft ? 'DRAF ' : '').$basis.' PENDUKUNG INDIKATOR');
+        $pdf->SetFont('helvetica','',8);
+        $pdf->MultiCell(0,5,'Total pagu menghitung setiap subkegiatan satu kali, termasuk subkegiatan yang mendukung beberapa indikator.',0,'L');
+        $html='<table border="1" cellpadding="2" width="100%"><thead><tr style="background-color:#d9eaf3;font-weight:bold">'
+            .'<th width="20%">Indikator</th><th width="32%">Program / Kegiatan</th>'
+            .'<th width="32%">Subkegiatan</th><th width="16%">Pagu</th></tr></thead><tbody>';
+        foreach($covered as $sub){
+            $program=PerformanceAgreementBudget::label($sub['kode_program'],$sub['nama_program']);
+            $activity=PerformanceAgreementBudget::label($sub['kode_kegiatan'],$sub['nama_kegiatan']);
+            $name=PerformanceAgreementBudget::label($sub['kd_sub_keg'],$sub['uraian']);
+            $html.='<tr nobr="true"><td width="20%">'.$this->e(implode(', ',array_keys($sub['indikator']))).'</td><td width="32%">'
+                .$this->e($program).'<br>'.$this->e($activity).'</td><td width="32%">'.$this->e($name)
+                .'</td><td width="16%" align="right">Rp '.number_format((float)$sub['anggaran'],0,',','.').'</td></tr>';
+        }
+        $html.='<tr style="font-weight:bold;background-color:#f1f5f9"><td colspan="3" width="84%" align="right">TOTAL PAGU UNIK ('.count($covered).' SUBKEGIATAN)</td>'
+            .'<td width="16%" align="right">Rp '.number_format(array_sum(array_column($covered,'anggaran')),0,',','.').'</td></tr>';
         $pdf->writeHTML($html.'</tbody></table>',true,false,true,false,'');
     }
 
@@ -724,7 +850,7 @@ class SakipReportService
     {
         $scope=$this->scope();
         $details=$this->db->query(
-            'SELECT d.*,i.kode_iku,p.kode_program kode_program_renstra,p.uraian nama_program_renstra,
+            'SELECT d.*,i.kode_iku,t.nama_tujuan,p.kode_program kode_program_renstra,p.uraian nama_program_renstra,
                     CONCAT_WS(" — ",NULLIF(d.kd_sub_keg,""),NULLIF(r.uraian,"")) nama_sub_kegiatan
              FROM perjanjian_kinerja_detail_neo d
              LEFT JOIN iku_opd_neo i ON i.id=d.iku_id
@@ -732,6 +858,8 @@ class SakipReportService
                  AND i.kd_opd COLLATE utf8mb4_general_ci=d.kd_opd COLLATE utf8mb4_general_ci
                  AND i.is_deleted=0
              LEFT JOIN program_renstra_neo p ON p.id=i.program_renstra_id AND p.is_deleted=0
+             LEFT JOIN sasaran_renstra_neo s ON s.id=i.sasaran_renstra_id AND s.is_deleted=0
+             LEFT JOIN tujuan_renstra_neo t ON t.id=s.tujuan_id AND t.is_deleted=0
              LEFT JOIN rekening_kegiatan r ON r.id=(
                  SELECT rk.id FROM rekening_kegiatan rk
                  WHERE rk.kd_wilayah COLLATE utf8mb4_general_ci=d.kd_wilayah COLLATE utf8mb4_general_ci
@@ -744,9 +872,10 @@ class SakipReportService
             [(int)$agreement['id'],...$scope]
         )->fetchAll();
         $resolver=new PerformanceAgreementBudget($this->db,$scope);
+        $paths=$resolver->treeSubactivityCodes(array_filter(array_column($details,'pohon_kinerja_id')));
         $basis=(string)($agreement['jenis_anggaran']??'dpa');
         foreach($details as &$row){
-            $resolved=$resolver->resolve($row,$basis,$subactivities);
+            $resolved=$resolver->resolve($row,$basis,$subactivities,$paths[$row['pohon_kinerja_id'] ?? 0] ?? []);
             $matchesSaved=($resolved['anggaran']===null)===($row['anggaran']===null);
             if($agreement['status']==='draft' || ($matchesSaved && (float)$resolved['anggaran']===(float)$row['anggaran'])){
                 $row=$resolved;

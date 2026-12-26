@@ -1722,9 +1722,123 @@ UIConfig.perjanjian_kinerja_detail={form:{elements:[sakipLookup("Perjanjian Kine
 UIConfig.pengukuran_kinerja={form:{elements:[sakipLookup("Indikator PK","perjanjian_kinerja_detail_id","pk_detail_dropdown"),sakipSelect("Periode","periode",["bulanan","triwulanan","semesteran","tahunan"]),sakipInput("Nomor Periode","nomor_periode","number"),sakipInput("Target Periode","target_periode","number"),sakipInput("Realisasi Periode","realisasi_periode","number"),sakipInput("Realisasi Kumulatif","realisasi_kumulatif","number"),sakipInput("Capaian (%)","capaian_persen","number"),sakipInput("Bukti Dukung/URL","bukti_dukung"),sakipText("Analisis Capaian","analisis_capaian"),sakipText("Kendala","kendala"),sakipText("Tindak Lanjut","tindak_lanjut"),sakipSelect("Status","status",["draft","dikirim","diverifikasi","perbaikan"])]}};
 UIConfig.evaluasi_renstra={form:{elements:[sakipLookup("Renstra","renstra_id","renstra_dropdown"),sakipInput("Tahun Evaluasi","tahun_evaluasi","number"),sakipSelect("Jenis Evaluasi","jenis_evaluasi",["tahunan","tengah_periode","akhir_periode","reviu"]),sakipLookup("IKU","iku_id","iku_dropdown"),sakipText("Indikator","indikator"),sakipInput("Satuan","satuan"),sakipInput("Target Tahunan","target_tahunan","number"),sakipInput("Target Kumulatif","target_kumulatif","number"),sakipInput("Realisasi Tahunan","realisasi_tahunan","number"),sakipInput("Realisasi Kumulatif","realisasi_kumulatif","number"),sakipInput("Capaian (%)","capaian_persen","number"),sakipInput("Pagu Anggaran","pagu_anggaran","number"),sakipInput("Realisasi Anggaran","realisasi_anggaran","number"),sakipText("Faktor Pendorong","faktor_pendorong"),sakipText("Faktor Penghambat","faktor_penghambat"),sakipText("Tindak Lanjut","tindak_lanjut"),sakipText("Rekomendasi Reviu","rekomendasi_reviu"),sakipSelect("Status","status",["draft","dikirim","diverifikasi","perbaikan","final"])]}};
 UIConfig.renja_kinerja={form:{elements:[sakipLookup("Sumber Sub Kegiatan Renstra","sub_kegiatan_renstra_id","sub_kegiatan_renstra_dropdown"),sakipLookup("Sub Kegiatan Referensi","kd_sub_keg","sub_kegiatan_penugasan"),sakipLookup("Pohon Kinerja","pohon_kinerja_id","pohon_kinerja_dropdown"),sakipText("Indikator Keluaran","indikator_keluaran"),sakipInput("Satuan","satuan"),sakipInput("Target","target","number"),sakipInput("Lokasi","lokasi"),sakipInput("Kelompok Sasaran","kelompok_sasaran"),sakipInput("Pagu Indikatif","pagu_indikatif","number"),sakipInput("Prakiraan Maju Target","prakiraan_maju_target","number"),sakipInput("Prakiraan Maju Pagu","prakiraan_maju_pagu","number"),sakipInput("Sumber Dana","sumber_dana"),sakipText("Catatan Penting","catatan_penting"),sakipSelect("Status","status",["draft","diajukan","disetujui"])]}};
+const performanceStatus = {
+ draft:"Draf", aktif:"Aktif", nonaktif:"Nonaktif", dikirim:"Dikirim", diverifikasi:"Diverifikasi",
+ perbaikan:"Perlu perbaikan", final:"Final", diajukan:"Diajukan", disetujui:"Disetujui",
+ ditetapkan:"Ditetapkan", direviu:"Direviu"
+};
+const performanceQuantity = {format:"quantity",width:"money"};
+const statusColumn = {values:performanceStatus,width:"compact"};
+function readablePerformanceTable(table, keys, presentation = {}) {
+ UIConfig[table].table = {
+  ...UIConfig[table].table, friendly:true, onlyColumns:true, maxColumns:keys.length, columnOrder:keys,
+  presentation:{status:statusColumn,...presentation}
+ };
+}
+const relatedColumn = (displayKey, detailKeys = [], label) => ({
+ displayKey, detailKeys, format:"text", sortKey:displayKey, width:"wide", ...(label ? {label} : {})
+});
+const subactivityColumn = relatedColumn("nama_sub_kegiatan",["kd_sub_keg"],"Subkegiatan");
+const targetTimeline = {label:"Target per Tahun",format:"targetYears",width:"compact"};
+readablePerformanceTable("pengukuran_kinerja",
+ ["perjanjian_kinerja_detail_id","nomor_periode","target_periode","realisasi_periode","realisasi_kumulatif","capaian_persen","status"],{
+ perjanjian_kinerja_detail_id:relatedColumn("nama_indikator_pk",["kode_indikator","nomor_pk"],"Indikator PK"),
+ nomor_periode:{label:"Periode",format:"period",width:"date"},
+ target_periode:performanceQuantity, realisasi_periode:performanceQuantity, realisasi_kumulatif:performanceQuantity,
+ capaian_persen:{...performanceQuantity,label:"Capaian",unit:"percent"}
+});
+readablePerformanceTable("evaluasi_renja",
+ ["kd_sub_keg","indikator","triwulan","target_tahunan","realisasi_kumulatif","pagu_anggaran","status"],{
+ kd_sub_keg:subactivityColumn,
+ indikator:{label:"Indikator yang Dievaluasi",width:"wide",detailKeys:["nama_target_renja"]},
+ triwulan:{label:"Periode Evaluasi",format:"period",width:"date"},
+ target_tahunan:performanceQuantity,realisasi_kumulatif:performanceQuantity
+});
+readablePerformanceTable("evaluasi_renstra",
+ ["indikator","tahun_evaluasi","jenis_evaluasi","target_kumulatif","realisasi_kumulatif","capaian_persen","pagu_anggaran","status"],{
+ indikator:{width:"wide"}, jenis_evaluasi:{values:{tahunan:"Tahunan",tengah_periode:"Tengah periode",akhir_periode:"Akhir periode",reviu:"Reviu"}},
+ target_kumulatif:performanceQuantity,realisasi_kumulatif:performanceQuantity,
+ capaian_persen:{...performanceQuantity,label:"Capaian",unit:"percent"}
+});
+readablePerformanceTable("renja_kinerja",
+ ["kd_sub_keg","indikator_keluaran","target","lokasi","pagu_indikatif","status"],{
+ kd_sub_keg:subactivityColumn, indikator_keluaran:{width:"wide"},target:performanceQuantity
+});
+readablePerformanceTable("perjanjian_kinerja_detail",
+ ["perjanjian_kinerja_id","indikator_kinerja","bagian","target","program_kegiatan","kd_sub_keg","anggaran"],{
+ perjanjian_kinerja_id:{...relatedColumn("nomor_pk",[],"Nomor PK"),width:"date"},
+ indikator_kinerja:{width:"wide"}, target:performanceQuantity,kd_sub_keg:subactivityColumn,
+ bagian:{values:{utama:"Utama",indikator_tambahan:"Tambahan",ikk:"IKK",geografi:"Geografi",demografi:"Demografi",geografi_demografi:"Geografi dan demografi",lainnya:"Lainnya"}}
+});
+readablePerformanceTable("iku_opd",["jenis_indikator","kode_iku","nama_indikator","target_akhir","frekuensi_pengukuran","status"],{
+ target_akhir:performanceQuantity,
+ frekuensi_pengukuran:{values:{bulanan:"Bulanan",triwulanan:"Triwulanan",semesteran:"Semesteran",tahunan:"Tahunan"}}
+});
+readablePerformanceTable("renstra_neo",["periode_id","visi","status","kunci","setujui","keterangan"],{
+ periode_id:{...relatedColumn("nama_periode"),width:"date"}, visi:{width:"wide"},
+ kunci:{label:"Penguncian",values:{0:"Terbuka",1:"Dikunci"}},
+ setujui:{label:"Persetujuan",values:{0:"Belum disetujui",1:"Disetujui"}}
+});
+const renstraParent = relatedColumn("nama_induk",["kode_induk"]);
+readablePerformanceTable("misi_renstra_neo",["nama_misi","renstra_id","keterangan"],{
+ nama_misi:{width:"wide"},renstra_id:{...renstraParent,label:"Visi Terkait"}
+});
+const indexNumber = {minimumFractionDigits:2,showUnit:false};
+readablePerformanceTable("tujuan_renstra_neo",["nama_tujuan","misi_id","indikator_tujuan","satuan","baseline","target_transisi","target_t1","keterangan"],{
+ nama_tujuan:{width:"wide",detailKeys:["nama_periode"]},
+ misi_id:{...renstraParent,label:"Misi Terkait"},
+ indikator_tujuan:{label:"Indikator Tujuan",width:"wide"},satuan:{label:"Satuan",width:"compact"},
+ baseline:{...performanceQuantity,...indexNumber,label:"Nilai Awal 2024"},
+ target_transisi:{...performanceQuantity,...indexNumber,label:"Target Transisi 2025"},
+ target_t1:{...targetTimeline,...indexNumber}
+});
+UIConfig.tujuan_renstra_neo.table.computedColumns = ["indikator_tujuan","satuan","baseline","target_transisi","target_t1"];
+readablePerformanceTable("sasaran_renstra_neo",["nama_sasaran","tujuan_id","keterangan"],{
+ nama_sasaran:{width:"wide"},tujuan_id:{...renstraParent,label:"Tujuan Terkait"}
+});
+readablePerformanceTable("program_renstra_neo",["kode_program","uraian","sasaran_id","keterangan"],{
+ uraian:{label:"Program",width:"wide"},sasaran_id:{...renstraParent,label:"Sasaran Terkait"}
+});
+readablePerformanceTable("kegiatan_renstra_neo",["kode_kegiatan","uraian","program_id","keterangan"],{
+ uraian:{label:"Kegiatan",width:"wide"},program_id:{...renstraParent,label:"Program Induk"}
+});
+readablePerformanceTable("indikator_sasaran_renstra_neo",["sasaran_id","nama_indikator","satuan","baseline","target_t1","target_akhir"],{
+ sasaran_id:renstraParent,nama_indikator:{width:"wide",detailKeys:["keterangan"]},satuan:{width:"compact"},
+ baseline:{...performanceQuantity,label:"Nilai Awal"},target_t1:targetTimeline,target_akhir:performanceQuantity
+});
+readablePerformanceTable("indikator_program_renstra_neo",["nama_indikator","program_id","baseline","target_t1","target_akhir"],{
+ nama_indikator:{width:"wide"},program_id:renstraParent,baseline:{...performanceQuantity,label:"Nilai Awal"},
+ target_t1:targetTimeline,target_akhir:performanceQuantity
+});
+readablePerformanceTable("sub_kegiatan_renstra_neo",
+ ["master_sub_kegiatan_id","kegiatan_renstra_id","indikator_keluaran","lokasi","target_t1","target_akhir"],{
+ master_sub_kegiatan_id:relatedColumn("nama_sub_kegiatan",["kode_sub_kegiatan","catatan_padanan"],"Subkegiatan"),
+ kegiatan_renstra_id:renstraParent,indikator_keluaran:{width:"wide"},target_t1:targetTimeline,target_akhir:performanceQuantity
+});
+
 [
 	"urusan","bidang","program","kegiatan","sub_kegiatan","satuan","rekening_kegiatan","sbu","ssh","hspk","asb","rkpd","renja","rka","dpa","rkpd_p","renja_p","rka_p","dppa","kontrak","realisasi","asn","pppk","riwayat_jabatan","riwayat_pangkat","cuti","sk_pegawai","pejabat_tahunan","absensi"
 ].forEach(tbl=>{if(UIConfig[tbl])UIConfig[tbl].import=UIConfig.__importFactory(tbl,null);});
+
+const renstraTemplateUrl = window.appUrl?.("/renstra/template") ?? "/renstra/template";
+const indicatorTemplateLabels = {
+ utama:"IKU",kunci:"IKK",tambahan:"Indikator Tambahan",geografi:"Geografi",
+ demografi:"Demografi",geografi_demografi:"Geografi dan Demografi",lainnya:"Indikator Lainnya"
+};
+const indicatorTemplateLinks = '<a class="ui fluid basic blue button" href="' + renstraTemplateUrl
+ + '?jenis=semua"><i class="file excel outline icon"></i>Template Semua Indikator Kinerja</a>'
+ + '<div class="ui relaxed divided list">' + Object.entries(indicatorTemplateLabels).map(([kind,label]) =>
+  `<div class="item"><a href="${renstraTemplateUrl}?jenis=${kind}">${label}</a></div>`
+ ).join("") + '</div>';
+for (const table of ["renstra_neo","misi_renstra_neo","tujuan_renstra_neo","sasaran_renstra_neo","indikator_sasaran_renstra_neo","program_renstra_neo","indikator_program_renstra_neo","kegiatan_renstra_neo","sub_kegiatan_renstra_neo","iku_opd"]) {
+ const config = UIConfig.__importFactory(table,null);
+ const fullTemplateLink = `<a class="ui fluid basic blue button" href="${renstraTemplateUrl}"><i class="file excel outline icon"></i>Template Lengkap Renstra</a>`;
+ config.form.elements[0].prop.title = "Unduh Template Excel";
+ config.form.elements[0].prop.message = (table === "iku_opd" ? "" : fullTemplateLink + "<br>") + indicatorTemplateLinks
+  + "<p>Isi lembar yang sesuai, lalu unggah file .xlsx. Pertahankan nama lembar, kolom dan referensi data yang sudah ada.</p>"
+  + "<p>Impor indikator memerlukan Renstra aktif yang lengkap. Aplikasi mencocokkan relasi Renstra dengan indikator, sasaran dan program.</p>";
+ UIConfig[table].import = config;
+}
 
 UIConfig.sbu_akun_map = UIConfig.__akunMapFactory("sbu");
 UIConfig.ssh_akun_map = UIConfig.__akunMapFactory("ssh");

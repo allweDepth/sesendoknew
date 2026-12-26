@@ -74,7 +74,11 @@ final class BudgetWorkspaceService
             "SELECT COUNT(*) items, COALESCE(SUM(jumlah),0) total, MAX(kunci) locked, MAX(setujui) approved FROM {$this->table} WHERE $condition",
             [...$scope,$sub]
         )->fetch();
-        if (!$budget['items'] && (!$meta || !in_array($this->document, ['renja','rka'], true))) {
+        $sourceMeta = json_decode($meta['keterangan_json'] ?? '', true) ?: [];
+        $sipd = $sourceMeta['rka_sipd_kinerja'] ?? [];
+        $plannedDraft = in_array($this->document, ['renja','rka'], true)
+            || ($this->document === 'dpa' && $sipd && (float)$meta['jumlah_pagu'] === 0.0);
+        if (!$budget['items'] && (!$meta || !$plannedDraft)) {
             throw new RuntimeException('Subkegiatan tidak ditemukan dalam dokumen dan OPD aktif.');
         }
 
@@ -92,7 +96,7 @@ final class BudgetWorkspaceService
             [$scope[0],$scope[2],$program,$activity,$sub]
         )->fetchAll(PDO::FETCH_KEY_PAIR));
         $organization = $this->db->query('SELECT uraian FROM organisasi_neo WHERE kd_wilayah=? AND kode=? AND is_deleted=0 ORDER BY id LIMIT 1', array_slice($scope,0,2))->fetchColumn();
-        $source = json_decode($meta['keterangan_json'] ?? '', true)['indikator'] ?? [];
+        $source = $sourceMeta['indikator'] ?? [];
         $asIndicator = static fn(?string $text, ?string $value) => $text
             ? [['tolok_ukur'=>$text,'target'=>$value ?? '','satuan'=>'']] : [];
         $default = [
@@ -100,15 +104,15 @@ final class BudgetWorkspaceService
                 'prioritas_provinsi'=>'','prioritas_kabupaten'=>'','label'=>'','lokasi'=>$meta['lokasi'] ?? $target['lokasi'] ?? '',
                 'rincian_lokasi'=>'','mulai'=>$meta['awal_pelaksanaan'] ?? '','selesai'=>$meta['akhir_pelaksanaan'] ?? '',
                 'anggaran_n1'=>$target['prakiraan_maju_pagu'] ?? '', 'anggaran_n2'=>'',
-                'indikator'=>!empty($target['indikator_keluaran']) ? [[
+                'indikator'=>$sipd['Keluaran'] ?? (!empty($target['indikator_keluaran']) ? [[
                     'tolok_ukur'=>$target['indikator_keluaran'],'target'=>$target['target'],'satuan'=>$target['satuan'],
                     'renstra_id'=>$target['sub_kegiatan_renstra_id'] ?? null,
-                ]] : $asIndicator($meta['tolak_ukur_keluaran'] ?? null,$meta['target_kinerja_keluaran'] ?? null),
+                ]] : $asIndicator($meta['tolak_ukur_keluaran'] ?? null,$meta['target_kinerja_keluaran'] ?? null)),
             ],
-            $program => ['indikator'=>$asIndicator($source['Capaian Program'][0] ?? $meta['tolak_ukur_capaian_keg'] ?? null, $source['Capaian Program'][1] ?? $meta['target_kinerja_capaian_keg'] ?? null)],
+            $program => ['indikator'=>$sipd['Capaian Program'] ?? $asIndicator($source['Capaian Program'][0] ?? $meta['tolak_ukur_capaian_keg'] ?? null, $source['Capaian Program'][1] ?? $meta['target_kinerja_capaian_keg'] ?? null)],
             $activity => [
                 'kelompok_sasaran'=>$target['kelompok_sasaran'] ?? '', 'prioritas_nasional'=>'','keluaran'=>[],
-                'hasil'=>$asIndicator($source['Hasil'][0] ?? $meta['tolak_ukur_hasil'] ?? null,$source['Hasil'][1] ?? $meta['target_kinerja_hasil'] ?? null),
+                'hasil'=>$sipd['Hasil'] ?? $asIndicator($source['Hasil'][0] ?? $meta['tolak_ukur_hasil'] ?? null,$source['Hasil'][1] ?? $meta['target_kinerja_hasil'] ?? null),
             ],
         ];
         $stored = [];
@@ -143,6 +147,8 @@ final class BudgetWorkspaceService
             'organization'=>$organization ?: $scope[1], 'funds'=>$funds, 'fund_text'=>$meta['sumber_dana'] ?? '',
             'budget'=>$meta[in_array($this->document,['renja_p','rka_p','dppa'],true) ? 'jumlah_pagu_p' : 'jumlah_pagu'] ?? $budget['total'], 'detail_total'=>$budget['total'],
             'sub'=>$default[$sub], 'program'=>$default[$program], 'activity'=>$default[$activity],
+            'masukan'=>$sipd['Masukan'] ?? [],
+            'padanan_renstra'=>$sourceMeta['padanan_renstra'] ?? null,
             'renstra'=>$renstra, 'priorities'=>$priorities,
             'edit_message'=>$editBlock ?? 'Data anggaran sudah disetujui atau dikunci.',
             'can_edit_sub'=>$editBlock === null && !$budget['locked'] && !$budget['approved']

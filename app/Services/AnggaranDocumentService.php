@@ -91,13 +91,16 @@ class AnggaranDocumentService
             COALESCE(SUM(CASE WHEN a.setujui=1 THEN $amount ELSE 0 END),0) pagu_disetujui,
             MAX(a.setujui) setujui, MAX(a.kunci) kunci
             FROM `$table` a WHERE $scope GROUP BY a.kd_sub_keg ORDER BY a.kd_sub_keg", $params)->fetchAll();
-        if ($workspace && in_array($logical, ['renja','rka','renja_p','rka_p'], true)) {
+        if ($workspace && in_array($logical, ['renja','rka','renja_p','rka_p','dpa'], true)) {
             [$scope,$params] = $this->assignedScope('p');
             $change = $this->isChange($logical);
             $pagu = $change ? 'jumlah_pagu_p' : 'jumlah_pagu';
+            $draft = $logical === 'dpa'
+                ? " AND p.jumlah_pagu=0 AND JSON_CONTAINS_PATH(p.keterangan_json,'one','$.rka_sipd_kinerja')=1"
+                : '';
             $planned = $this->db->query(
                 "SELECT kd_sub_keg,MAX(uraian) nama_sub_kegiatan,SUM($pagu) pagu
-                 FROM sub_keg_renja_neo p WHERE $scope AND $pagu IS NOT NULL GROUP BY kd_sub_keg", $params
+                 FROM sub_keg_renja_neo p WHERE $scope AND $pagu IS NOT NULL$draft GROUP BY kd_sub_keg", $params
             )->fetchAll();
             $rows = array_column($rows, null, 'kd_sub_keg');
             foreach ($planned as $item) {

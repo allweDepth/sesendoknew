@@ -464,6 +464,7 @@ class AnggaranDocumentModule extends BaseCrudModule {
 			+ indicatorsList("Indikator Hasil Kegiatan","hasil",data.activity.hasil);
 		const s = data.sub;
 		return base + display("Sub Kegiatan",`${data.code} ${data.name}`)
+			+ (data.padanan_renstra ? display("Padanan Renstra",`${data.padanan_renstra.kode_lama} → ${data.padanan_renstra.kode_2027} (${data.padanan_renstra.sumber})`) : "")
 			+ field("Prioritas Pembangunan Provinsi","prioritas_provinsi",s.prioritas_provinsi)
 			+ field("Prioritas Pembangunan Kabupaten/Kota","prioritas_kabupaten",s.prioritas_kabupaten)
 			+ field("Label Sub Kegiatan","label",s.label)
@@ -471,6 +472,7 @@ class AnggaranDocumentModule extends BaseCrudModule {
 			+ field("Lokasi Pelaksanaan","lokasi",s.lokasi) + field("Rincian Lokasi","rincian_lokasi",s.rincian_lokasi)
 			+ `<div class="two fields">${month("Mulai Pelaksanaan","mulai",s.mulai)}${month("Akhir Pelaksanaan","selesai",s.selesai)}</div>`
 			+ `<div class="two fields">${display("Anggaran Sub Kegiatan",this.money(data.budget))}${display("Total Rincian Belanja",this.money(data.detail_total))}</div>`
+			+ (data.masukan?.length ? display("Indikator Masukan",data.masukan.map(row => `${row.tolok_ukur} — ${row.target_sumber || row.target}`).join("\n")) : "")
 			+ `<div class="two fields">${field("Prakiraan Anggaran N+1","anggaran_n1",s.anggaran_n1,"number")}${field("Prakiraan Anggaran N+2","anggaran_n2",s.anggaran_n2,"number")}</div>`
 			+ indicatorsList("Indikator Keluaran Sub Kegiatan","indikator",s.indikator,data.renstra.sub);
 	}

@@ -750,8 +750,11 @@ AUDIT TRAIL (TIDAK DIUBAH)
   {
     $scope = [$this->user['kd_wilayah'] ?? '', $this->user['kd_opd'] ?? '', (int)($this->user['tahun'] ?? date('Y'))];
     if (in_array($table, ['iku_opd_neo', 'pohon_kinerja_neo', 'perjanjian_kinerja_neo'], true)) {
-      $effectiveDate = (string)($data['tanggal_dokumen'] ?? $data['tanggal_penetapan'] ?? date('Y-m-d'));
-      if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $effectiveDate)) $effectiveDate = date('Y-m-d');
+      $effectiveDate = substr((string)($data['tanggal_dokumen'] ?? $data['tanggal_penetapan'] ?? ''), 0, 10);
+      if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $effectiveDate)) {
+        if ($table === 'perjanjian_kinerja_neo') throw new FieldValidationException('tanggal_dokumen','Isi tanggal dokumen yang valid.');
+        $effectiveDate = date('Y-m-d');
+      }
       if ($table === 'perjanjian_kinerja_neo' && (int)substr($effectiveDate, 0, 4) !== (int)$scope[2]) {
         throw new FieldValidationException('tanggal_dokumen','Tanggal dokumen harus berada pada tahun anggaran aktif.');
       }
@@ -906,7 +909,7 @@ AUDIT TRAIL (TIDAK DIUBAH)
       $agreement = null;
       if (!empty($data['perjanjian_kinerja_id'])) {
         $agreement = $this->db->query(
-          'SELECT jenis_anggaran,tanggal_dokumen FROM perjanjian_kinerja_neo WHERE id=? AND kd_wilayah=? AND kd_opd=? AND tahun=? AND is_deleted=0 LIMIT 1',
+          'SELECT jenis_anggaran,tanggal_dokumen,status FROM perjanjian_kinerja_neo WHERE id=? AND kd_wilayah=? AND kd_opd=? AND tahun=? AND is_deleted=0 LIMIT 1',
           [(int)$data['perjanjian_kinerja_id'], ...$scope]
         )->fetch();
         if (!$agreement) throw new FieldValidationException('perjanjian_kinerja_id','Perjanjian Kinerja tidak ditemukan pada wilayah, OPD, dan tahun aktif.');
@@ -923,9 +926,13 @@ AUDIT TRAIL (TIDAK DIUBAH)
           [(int)$data['iku_id'],$scope[0],$scope[1]]
         )->fetch() : null;
         $resolver = new PerformanceAgreementBudget($this->db,$scope);
-        $resolved = $resolver->resolve($data + ($program ?: []), $budgetSource, $resolver->subactivities($budgetSource));
+        $draft = ($agreement['status'] ?? '') === 'draft';
+        $rootId = (int)($data['pohon_kinerja_id'] ?? 0);
+        $paths = $rootId ? $resolver->treeSubactivityCodes([$rootId]) : [];
+        $resolved = $resolver->resolve($data + ($program ?: []), $budgetSource, $resolver->subactivities($budgetSource,!$draft), $paths[$rootId] ?? []);
         if (!empty($data['kd_sub_keg']) && !$resolved['rincian_pagu']) {
-          throw new FieldValidationException('kd_sub_keg','Sub kegiatan belum memiliki rincian '.$budgetSource.' yang disetujui dan dikunci pada tahun aktif.');
+          $requirement = $draft ? '' : ' yang disetujui dan dikunci';
+          throw new FieldValidationException('kd_sub_keg','Sub kegiatan belum memiliki rincian '.$budgetSource.$requirement.' pada tahun aktif.');
         }
         $data['anggaran'] = $resolved['anggaran'] ?? null;
         $data['program_kegiatan'] = $resolved['program_kegiatan'] ?? null;
@@ -1002,7 +1009,7 @@ AUDIT TRAIL (TIDAK DIUBAH)
     if ((int)($existing['jumlah'] ?? 0) > 0) return;
 
     $ikus = $this->db->query(
-      'SELECT i.id,i.kode_iku,i.nama_indikator,i.satuan,i.target_t1,i.target_t2,i.target_t3,i.target_t4,i.target_t5,i.target_akhir,
+      'SELECT i.id,i.kode_iku,i.jenis_indikator,i.nama_indikator,i.satuan,i.target_t1,i.target_t2,i.target_t3,i.target_t4,i.target_t5,i.target_akhir,
               COALESCE(rp.periode_mulai,active.periode_mulai) periode_mulai,
               COALESCE(NULLIF(parent.uraian_kinerja,""),NULLIF(s.nama_sasaran,""),NULLIF(node.uraian_kinerja,""),i.nama_indikator) sasaran_kinerja,
               COALESCE(NULLIF(node.indikator,""),i.nama_indikator) indikator_kinerja,
@@ -1026,8 +1033,9 @@ AUDIT TRAIL (TIDAK DIUBAH)
        )
        LEFT JOIN pohon_kinerja_neo parent ON parent.id=node.parent_id AND parent.is_deleted=0
        WHERE i.kd_wilayah=? AND i.kd_opd=? AND i.is_deleted=0
+         AND (i.renstra_id IS NULL OR ? BETWEEN rp.periode_mulai AND rp.periode_selesai)
        ORDER BY i.kode_iku,i.id',
-      [$scope[0],$scope[2],$scope[2],$scope[0],$scope[1],$scope[2],$scope[0],$scope[1]]
+      [$scope[0],$scope[2],$scope[2],$scope[0],$scope[1],$scope[2],$scope[0],$scope[1],$scope[2]]
     )->fetchAll();
 
     $basis = in_array(($agreement['jenis_anggaran'] ?? 'dpa'), ['dpa','dppa'], true)
@@ -1047,7 +1055,13 @@ AUDIT TRAIL (TIDAK DIUBAH)
         'kd_opd' => $scope[1],
         'tahun' => $scope[2],
         'nomor_urut' => $index + 1,
-        'bagian' => 'utama',
+        'bagian' => match ($iku['jenis_indikator']) {
+          'utama' => 'utama',
+          'kunci' => 'ikk',
+          'tambahan' => 'indikator_tambahan',
+          'geografi', 'demografi', 'geografi_demografi' => $iku['jenis_indikator'],
+          default => 'lainnya',
+        },
         'pohon_kinerja_id' => $iku['pohon_kinerja_id'] ?: null,
         'iku_id' => (int)$iku['id'],
         'sasaran_kinerja' => trim((string)$iku['sasaran_kinerja']),
@@ -2033,6 +2047,8 @@ DELETE (FULL IDENTIK LOGIC ASLI)
     array $request,     // data request dari frontend (pagination, search dll)
     string $mode        // mode listing (default / custom)
   ): string {
+    $profile['join'] = $profile['list_join'] ?? $profile['join'] ?? [];
+
 
     /* ======================================================
         1️⃣ AMBIL KONFIGURASI MODE
@@ -2523,6 +2539,7 @@ GET ALL RAW DATA (UNTUK EXPORT / REPORT)
     array $request,
     string $mode
   ): array {
+    $profile['join'] = $profile['list_join'] ?? $profile['join'] ?? [];
 
     $modeConfig = $profile['modes'][$mode]
       ?? $profile['modes']['default']
@@ -3751,7 +3768,34 @@ LIMIT 1",
     $reader=\PhpOffice\PhpSpreadsheet\IOFactory::createReaderForFile($file);
     // Date style is needed to distinguish Excel dates from ordinary numbers.
     $reader->setReadDataOnly(false);
-    $book=$reader->load($file);$sheet=$book->getActiveSheet();
+    $book=$reader->load($file);
+    require_once __DIR__.'/RenstraWorkbookService.php';
+    if (RenstraWorkbookService::supports($tbl)
+        && ($book->getSheetByName(RenstraWorkbookService::GUIDE) || $book->getSheetByName(RenstraWorkbookService::IKU_GUIDE))) {
+      if ($tbl === 'iku_opd' && $book->getSheetByName(RenstraWorkbookService::GUIDE)) {
+        throw new InvalidArgumentException('Impor buku kerja lengkap melalui menu Renstra.');
+      }
+      return $this->runTransaction(function () use ($book) {
+        $workbook = new RenstraWorkbookService($this->db,$this->user);
+        return $workbook->import($book,function (string $key,array $payload,?int $id,int $row): int {
+          $table = $this->profiles[$key]['table'];
+          $this->activeProfileKey = $key;
+          $this->authorize($id === null ? 'add' : 'edit',$table);
+          $request = $payload+['tbl'=>$key,'_import_row'=>$row];
+          $response = $id === null
+            ? $this->insert($table,$request)
+            : $this->update($table,$request+['id_row'=>$id]);
+          $result = json_decode($response,true);
+          if (empty($result['success'])) {
+            $details = empty($result['errors']) ? '' : ' '.json_encode($result['errors'],JSON_UNESCAPED_UNICODE);
+            throw new InvalidArgumentException(($result['message'] ?? 'Data tidak dapat disimpan.').$details);
+          }
+          return $id ?? (int)$result['meta']['insert_id'];
+        });
+      });
+    }
+    $sheet=$book->getActiveSheet();
+    $indicatorWorkbook = $tbl === 'iku_opd' ? new RenstraWorkbookService($this->db,$this->user) : null;
     $lastColumn=\PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestDataColumn());
     $headers=[];$seen=[];
     for($c=1;$c<=$lastColumn;$c++){
@@ -3765,7 +3809,8 @@ LIMIT 1",
     }
     if(!$headers)throw new InvalidArgumentException('Header Excel kosong. Pilih nomor baris header yang benar.');
     $system=['id','id_row','kd_wilayah','kd_opd','tahun','is_deleted','disable','kunci','setujui','tgl_insert','tgl_update','username_insert','username_update'];
-    return $this->runTransaction(function()use($sheet,$headers,$schema,$system,$profile,$table,$tbl,$jmlHeader){
+    return $this->runTransaction(function()use($sheet,$headers,$schema,$system,$profile,$table,$tbl,$jmlHeader,$indicatorWorkbook){
+      $indicatorWorkbook?->indicatorImportRequirements();
       $total=0;$success=0;$errors=[];
       for($r=$jmlHeader+1,$last=$sheet->getHighestDataRow();$r<=$last;$r++){
         $data=[];$nonEmpty=false;$counted=false;
@@ -3787,6 +3832,7 @@ LIMIT 1",
           $this->db->query('SAVEPOINT excel_import_row');
           try{
             if(!empty($profile['import_relations']))$data=$this->resolveImportRelations($data,$profile['import_relations'],$r);
+            if ($indicatorWorkbook) $data=$indicatorWorkbook->prepareStandaloneIndicator($data);
             if($table==='rekening_kegiatan'&&empty($data['level'])&&!empty($data['kode'])){ $levels=[1=>'urusan',2=>'bidang',3=>'program',5=>'kegiatan',6=>'sub_kegiatan'];$data['level']=$levels[count(explode('.',(string)$data['kode']))]??''; }
             $request=$data+['tbl'=>$tbl,'action'=>'add','_import_row'=>$r];
             // Reuse the same scope, hierarchy, date, assignment, lock and field

@@ -121,7 +121,7 @@
 			const cards = [
 				["Basis Anggaran", String(this.data.agreement.jenis_anggaran || "dpa").toUpperCase()],
 				["Baris Kinerja", rows.length],
-				["Total Pagu", `Rp ${money(budget.total)}`],
+				[budget.is_draft ? "Total Pagu DPA Draf" : "Total Pagu", `Rp ${money(budget.total)}`],
 			];
 			$(this.root).find("[data-pk-summary]").html(cards.map(([label, value]) =>
 				`<div class="card"><div class="content"><div class="ui tiny grey text">${esc(label)}</div><div class="ui header">${esc(value)}</div></div></div>`
@@ -130,6 +130,12 @@
 
 		renderSections() {
 			const groups = this.data.details || [];
+			const displayPrograms = row => {
+				const programs = row.program_pendukung || [];
+				if (programs.length < 2) return renderCellValue(row.program_kegiatan);
+				return `<details><summary>${programs.length} program · ${Number(row.jumlah_kegiatan_pendukung)} kegiatan</summary>
+					<ul>${programs.map(program => `<li>${esc(program)}</li>`).join("")}</ul></details>`;
+			};
 			const displayBudget = row => {
 				const unassigned = Number(row.anggaran) === 0
 					&& ["renja", "rka", "dpa", "dppa"].includes(row.sumber_anggaran)
@@ -143,20 +149,23 @@
 				const label = row.kd_sub_keg ? renderCellValue(row.nama_sub_kegiatan) : `${items.length} subkegiatan`;
 				const detail = items.map(sub => `<li>
 					<strong>${esc(sub.kd_sub_keg)}</strong> ${sub.uraian !== sub.kd_sub_keg ? esc(sub.uraian) : ""}
-					<br><small>${esc(sub.kode_kegiatan)} ${esc(sub.nama_kegiatan || "")} · Rp ${money(sub.anggaran)}</small></li>`).join("");
+					<br><small>${esc(sub.kode_program)} ${esc(sub.nama_program || "")}<br>
+					${esc(sub.kode_kegiatan)} ${esc(sub.nama_kegiatan || "")} · Rp ${money(sub.anggaran)}</small></li>`).join("");
 				return `<details><summary>${label}</summary><ul>${detail}</ul></details>`;
 			};
 			const root = $(this.root).find("[data-pk-sections]");
-			root.html(Object.entries(labels).map(([key, label]) => {
+			const note = groups.some(row => row.rincian_pagu?.length)
+				? '<p>Pagu dukungan adalah referensi bersama. Total DPA menghitung setiap subkegiatan satu kali.</p>' : "";
+			root.html(note + Object.entries(labels).map(([key, label]) => {
 				const rows = groups.filter(row => row.bagian === key);
 				return `<section class="pk-section" data-section="${key}">
 					<div class="pk-section-heading"><h3 class="ui header pk-category-title">${esc(label)} <span class="ui mini label">${rows.length}</span></h3>
 					${this.canEdit ? `<button class="ui mini basic teal button" type="button" data-pk-add-section="${key}"><i class="plus icon"></i>Tambah Baris</button>` : ""}</div>
 					<div class="pk-section-table"><table class="ui celled striped compact table"><thead><tr>
-						<th>No.</th><th>Sasaran / Aspek</th><th>Indikator Kinerja</th><th>Target</th><th>Satuan</th><th>Program / Kegiatan</th><th>Sub Kegiatan</th><th>Pagu</th>${this.canEdit ? "<th>Aksi</th>" : ""}
+						<th>No.</th><th>Sasaran / Aspek</th><th>Indikator Kinerja</th><th>Target</th><th>Satuan</th><th>Program / Kegiatan</th><th>Sub Kegiatan</th><th>Pagu Dukungan</th>${this.canEdit ? "<th>Aksi</th>" : ""}
 					</tr></thead><tbody>${rows.length ? rows.map(row => `<tr>
 						<td>${renderCellValue(row.nomor_urut)}</td><td>${renderCellValue(row.sasaran_kinerja)}</td><td>${renderCellValue(row.indikator_kinerja)}</td>
-						<td>${renderCellValue(row.target)}</td><td>${renderCellValue(row.satuan)}</td><td>${renderCellValue(row.program_kegiatan)}</td>
+						<td>${renderCellValue(row.target)}</td><td>${renderCellValue(row.satuan)}</td><td>${displayPrograms(row)}</td>
 						<td>${displaySubactivities(row)}</td><td>${displayBudget(row)}</td>
 						${this.canEdit ? `<td class="actions"><div class="ui mini basic buttons">
 							<button class="ui blue button" type="button" data-pk-edit="${Number(row.id)}" title="Edit"><i class="edit icon"></i></button>
@@ -174,7 +183,8 @@
 			).join("") : emptyRow(4);
 			$(this.root).find("[data-pk-budget]").html(`<div class="pk-section-table"><table class="ui celled striped table"><thead><tr><th>No.</th><th>Kode Program</th><th>Program</th><th class="right aligned">Pagu</th></tr></thead><tbody>${body}${budget.rows?.length ? `<tr class="pk-budget-total"><td colspan="3" class="right aligned">TOTAL PAGU</td><td class="right aligned">Rp ${money(budget.total)}</td></tr>` : ""}</tbody></table></div>`);
 			const approval = budget.approval;
-			if (approval) $(this.root).find("[data-pk-budget]").prepend(`<div class="ui tiny positive message">Dokumen disahkan: ${esc(approval.nomor)} · ${esc(approval.tanggal)}</div>`);
+			if (budget.is_draft) $(this.root).find("[data-pk-budget]").prepend('<div class="ui tiny warning message">Pagu berikut berasal dari rincian draf dan dihitung satu kali per subkegiatan.</div>');
+			else if (approval) $(this.root).find("[data-pk-budget]").prepend(`<div class="ui tiny positive message">Dokumen disahkan: ${esc(approval.nomor)} · ${esc(approval.tanggal)}</div>`);
 			else $(this.root).find("[data-pk-budget]").prepend('<div class="ui tiny warning message">Pagu menggunakan rincian yang disetujui dan dikunci; nomor pengesahan belum tersedia.</div>');
 		}
 

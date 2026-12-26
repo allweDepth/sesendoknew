@@ -2491,6 +2491,126 @@ $profiles['perjanjian_kinerja_detail']=$sakipProfile('perjanjian_kinerja_detail_
 $profiles['pengukuran_kinerja']=$sakipProfile('pengukuran_kinerja_neo',['id','perjanjian_kinerja_detail_id','periode','nomor_periode','target_periode','realisasi_periode','realisasi_kumulatif','capaian_persen','status'],['analisis_capaian','kendala','tindak_lanjut'],['perjanjian_kinerja_detail_id'=>['required','numeric'],'periode'=>['required'],'nomor_periode'=>['required','numeric']],['kd_wilayah','kd_opd','tahun']);
 $profiles['evaluasi_renstra']=$sakipProfile('evaluasi_renstra_neo',['id','tahun_evaluasi','jenis_evaluasi','indikator','satuan','target_kumulatif','realisasi_kumulatif','capaian_persen','pagu_anggaran','realisasi_anggaran','status'],['indikator','faktor_pendorong','faktor_penghambat','rekomendasi_reviu'],['renstra_id'=>['required','numeric'],'tahun_evaluasi'=>['required','numeric'],'jenis_evaluasi'=>['required'],'indikator'=>['required']],['kd_wilayah','kd_opd']);
 $profiles['renja_kinerja']=$sakipProfile('renja_sub_kegiatan_kinerja_neo',['id','tahun','kd_sub_keg','indikator_keluaran','satuan','target','lokasi','kelompok_sasaran','pagu_indikatif','prakiraan_maju_target','prakiraan_maju_pagu','status'],['kd_sub_keg','indikator_keluaran','lokasi','kelompok_sasaran'],['kd_sub_keg'=>['required'],'indikator_keluaran'=>['required'],'satuan'=>['required'],'target'=>['required','numeric']],['kd_wilayah','kd_opd','tahun']);
+// Listing labels follow references in the same region, OPD, and fiscal year.
+$sakipRelatedScope=static fn(string $base,string $related):string=>
+    "$related.kd_wilayah COLLATE utf8mb4_general_ci=$base.kd_wilayah COLLATE utf8mb4_general_ci
+     AND $related.kd_opd COLLATE utf8mb4_general_ci=$base.kd_opd COLLATE utf8mb4_general_ci
+     AND $related.tahun=$base.tahun AND $related.is_deleted=0";
+$sakipListing=static function(array &$profile,array $join,array $labels,array $search):void{
+    $table=$profile['table'];
+    $listing=&$profile['modes']['default'];
+    $listing['select']=array_merge(array_map(static fn(string $field):string=>"$table.$field",$listing['select']),$labels);
+    $listing['searchable']=$search;
+    $profile['list_join']=$join;
+    $profile['modes']['edit']['select']=["$table.*"];
+};
+
+$sakipListing($profiles['pengukuran_kinerja'],[
+    ['table'=>'perjanjian_kinerja_detail_neo','on'=>'perjanjian_kinerja_detail_neo.id=pengukuran_kinerja_neo.perjanjian_kinerja_detail_id AND '.$sakipRelatedScope('pengukuran_kinerja_neo','perjanjian_kinerja_detail_neo')],
+    ['table'=>'perjanjian_kinerja_neo','on'=>'perjanjian_kinerja_neo.id=perjanjian_kinerja_detail_neo.perjanjian_kinerja_id AND '.$sakipRelatedScope('pengukuran_kinerja_neo','perjanjian_kinerja_neo')],
+    ['table'=>'iku_opd_neo','on'=>'iku_opd_neo.id=perjanjian_kinerja_detail_neo.iku_id AND iku_opd_neo.is_deleted=0
+      AND iku_opd_neo.kd_wilayah COLLATE utf8mb4_general_ci=pengukuran_kinerja_neo.kd_wilayah COLLATE utf8mb4_general_ci
+      AND iku_opd_neo.kd_opd COLLATE utf8mb4_general_ci=pengukuran_kinerja_neo.kd_opd COLLATE utf8mb4_general_ci'],
+],['perjanjian_kinerja_detail_neo.indikator_kinerja AS nama_indikator_pk',
+   'perjanjian_kinerja_detail_neo.satuan AS satuan',
+   'iku_opd_neo.kode_iku AS kode_indikator',
+   'perjanjian_kinerja_neo.nomor_dokumen AS nomor_pk',
+   'pengukuran_kinerja_neo.tahun AS tahun'],
+  ['perjanjian_kinerja_detail_neo.indikator_kinerja','iku_opd_neo.kode_iku','perjanjian_kinerja_neo.nomor_dokumen','pengukuran_kinerja_neo.periode','pengukuran_kinerja_neo.analisis_capaian','pengukuran_kinerja_neo.kendala','pengukuran_kinerja_neo.tindak_lanjut']);
+
+$sakipSubactivityJoin=static fn(string $table):array=>['table'=>'rekening_kegiatan','on'=>"rekening_kegiatan.id=(
+    SELECT MIN(r.id) FROM rekening_kegiatan r WHERE r.level='sub_kegiatan'
+      AND r.kd_wilayah COLLATE utf8mb4_general_ci=$table.kd_wilayah COLLATE utf8mb4_general_ci
+      AND r.kode COLLATE utf8mb4_general_ci=$table.kd_sub_keg COLLATE utf8mb4_general_ci
+)"];
+$sakipListing($profiles['evaluasi_renja'],[
+    ['table'=>'renja_sub_kegiatan_kinerja_neo','on'=>'renja_sub_kegiatan_kinerja_neo.id=evaluasi_renja_neo.renja_kinerja_id AND '.$sakipRelatedScope('evaluasi_renja_neo','renja_sub_kegiatan_kinerja_neo')],
+    $sakipSubactivityJoin('evaluasi_renja_neo'),
+],['rekening_kegiatan.uraian AS nama_sub_kegiatan',
+   'renja_sub_kegiatan_kinerja_neo.indikator_keluaran AS nama_target_renja',
+   'COALESCE(NULLIF(evaluasi_renja_neo.satuan,""),renja_sub_kegiatan_kinerja_neo.satuan) AS satuan',
+   'evaluasi_renja_neo.tahun AS tahun'],
+  ['evaluasi_renja_neo.kd_sub_keg','evaluasi_renja_neo.indikator','rekening_kegiatan.uraian','renja_sub_kegiatan_kinerja_neo.indikator_keluaran']);
+$sakipListing($profiles['renja_kinerja'],[$sakipSubactivityJoin('renja_sub_kegiatan_kinerja_neo')],
+    ['rekening_kegiatan.uraian AS nama_sub_kegiatan'],
+    ['renja_sub_kegiatan_kinerja_neo.kd_sub_keg','renja_sub_kegiatan_kinerja_neo.indikator_keluaran','renja_sub_kegiatan_kinerja_neo.lokasi','renja_sub_kegiatan_kinerja_neo.kelompok_sasaran','rekening_kegiatan.uraian']);
+$sakipListing($profiles['perjanjian_kinerja_detail'],[
+    ['table'=>'perjanjian_kinerja_neo','on'=>'perjanjian_kinerja_neo.id=perjanjian_kinerja_detail_neo.perjanjian_kinerja_id AND '.$sakipRelatedScope('perjanjian_kinerja_detail_neo','perjanjian_kinerja_neo')],
+    $sakipSubactivityJoin('perjanjian_kinerja_detail_neo'),
+],['perjanjian_kinerja_neo.nomor_dokumen AS nomor_pk','rekening_kegiatan.uraian AS nama_sub_kegiatan'],
+  ['perjanjian_kinerja_detail_neo.indikator_kinerja','perjanjian_kinerja_detail_neo.sasaran_kinerja','perjanjian_kinerja_detail_neo.program_kegiatan','perjanjian_kinerja_detail_neo.kd_sub_keg','rekening_kegiatan.uraian','perjanjian_kinerja_neo.nomor_dokumen']);
+$sakipListing($profiles['renstra_neo'],[
+    ['table'=>'periode_rpjmd','on'=>'periode_rpjmd.id=renstra_neo.periode_id AND periode_rpjmd.kd_wilayah COLLATE utf8mb4_general_ci=renstra_neo.kd_wilayah COLLATE utf8mb4_general_ci'],
+],['CONCAT(periode_rpjmd.periode_mulai,"–",periode_rpjmd.periode_selesai) AS nama_periode'],
+  ['renstra_neo.visi','periode_rpjmd.periode_mulai','periode_rpjmd.periode_selesai']);
+foreach ([
+    'misi_renstra_neo'=>['renstra_neo','renstra_id','visi'],
+    'tujuan_renstra_neo'=>['misi_renstra_neo','misi_id','nama_misi'],
+    'sasaran_renstra_neo'=>['tujuan_renstra_neo','tujuan_id','nama_tujuan'],
+    'indikator_sasaran_renstra_neo'=>['sasaran_renstra_neo','sasaran_id','nama_sasaran'],
+    'program_renstra_neo'=>['sasaran_renstra_neo','sasaran_id','nama_sasaran'],
+    'indikator_program_renstra_neo'=>['program_renstra_neo','program_id','uraian','kode_program'],
+    'kegiatan_renstra_neo'=>['program_renstra_neo','program_id','uraian','kode_program'],
+    'sub_kegiatan_renstra_neo'=>['kegiatan_renstra_neo','kegiatan_renstra_id','uraian','kode_kegiatan'],
+] as $table=>$relation) {
+    [$parent,$key,$name]=$relation;
+    $search=array_map(static fn(string $field):string=>"$table.$field",$profiles[$table]['modes']['default']['searchable']);
+    $search[]="$parent.$name";
+    $joins=[['table'=>$parent,'on'=>"$parent.id=$table.$key AND $parent.is_deleted=0"]];
+    $labels=["$parent.$name AS nama_induk"];
+    if (isset($relation[3])) {
+        $labels[]="$parent.{$relation[3]} AS kode_induk";
+        $search[]="$parent.{$relation[3]}";
+    }
+    if (in_array($table,['tujuan_renstra_neo','indikator_sasaran_renstra_neo'],true)) {
+        if ($table==='indikator_sasaran_renstra_neo') {
+            array_push($joins,
+                ['table'=>'tujuan_renstra_neo','on'=>'tujuan_renstra_neo.id=sasaran_renstra_neo.tujuan_id AND tujuan_renstra_neo.is_deleted=0'],
+                ['table'=>'misi_renstra_neo','on'=>'misi_renstra_neo.id=tujuan_renstra_neo.misi_id AND misi_renstra_neo.is_deleted=0']
+            );
+        }
+        array_push($joins,
+            ['table'=>'renstra_neo','on'=>'renstra_neo.id=misi_renstra_neo.renstra_id AND renstra_neo.is_deleted=0'],
+            ['table'=>'periode_rpjmd','on'=>'periode_rpjmd.id=renstra_neo.periode_id AND periode_rpjmd.kd_wilayah COLLATE utf8mb4_general_ci=renstra_neo.kd_wilayah COLLATE utf8mb4_general_ci']
+        );
+        $labels[]='periode_rpjmd.periode_mulai AS tahun_mulai_renstra';
+    }
+    if ($table==='tujuan_renstra_neo') {
+        $puprIndicators = array_column(require __DIR__.'/../../database/seeds/pupr_renstra_indicator_catalog.php', null, 'kode');
+        $transition = (float)$puprIndicators['IKU-01']['target_2025'];
+        $joins[] = ['table'=>'iku_opd_neo','on'=>"
+            periode_rpjmd.periode_mulai=2026 AND periode_rpjmd.periode_selesai=2030
+            AND renstra_neo.kd_wilayah='76.01' AND renstra_neo.kd_opd='1.03.0.00.0.00.01.0000'
+            AND iku_opd_neo.id=(
+                SELECT i.id FROM iku_opd_neo i
+                JOIN sasaran_renstra_neo s ON s.id=i.sasaran_renstra_id AND s.is_deleted=0
+                WHERE s.tujuan_id=tujuan_renstra_neo.id AND i.renstra_id=renstra_neo.id
+                  AND i.kd_wilayah='76.01' AND i.kd_opd='1.03.0.00.0.00.01.0000'
+                  AND i.kode_iku='IKU-01' AND i.is_deleted=0
+                ORDER BY i.id LIMIT 1
+            )"];
+        array_push($labels,
+            'CONCAT(periode_rpjmd.periode_mulai,"–",periode_rpjmd.periode_selesai) AS nama_periode',
+            'iku_opd_neo.nama_indikator AS indikator_tujuan',
+            "CASE WHEN iku_opd_neo.id IS NOT NULL THEN $transition END AS target_transisi",
+            'iku_opd_neo.satuan AS satuan',
+            'iku_opd_neo.baseline AS baseline',
+            'iku_opd_neo.target_t1 AS target_t1',
+            'iku_opd_neo.target_t2 AS target_t2',
+            'iku_opd_neo.target_t3 AS target_t3',
+            'iku_opd_neo.target_t4 AS target_t4',
+            'iku_opd_neo.target_t5 AS target_t5'
+        );
+        $search[]='iku_opd_neo.nama_indikator';
+    }
+    if ($table==='sub_kegiatan_renstra_neo') {
+        $joins[]=['table'=>'rekening_kegiatan','on'=>"rekening_kegiatan.id=$table.master_sub_kegiatan_id AND rekening_kegiatan.level='sub_kegiatan'"];
+        array_push($labels,'rekening_kegiatan.uraian AS nama_sub_kegiatan','rekening_kegiatan.kode AS kode_sub_kegiatan',
+            "CASE WHEN $table.keterangan LIKE 'Padanan nomenklatur 2027%' THEN $table.keterangan END AS catatan_padanan");
+        array_push($search,'rekening_kegiatan.uraian','rekening_kegiatan.kode',"$table.indikator_keluaran");
+    }
+    $sakipListing($profiles[$table],$joins,$labels,$search);
+}
 $profiles['renstra_dropdown']=['table'=>'renstra_neo','primary_key'=>'id','where'=>['is_deleted'=>0,'kd_wilayah'=>'user','kd_opd'=>'user','status'=>'aktif'],'dropdown'=>['value'=>'id','label'=>'visi','searchable'=>['visi']]];
 $profiles['sasaran_renstra_dropdown']=['table'=>'sasaran_renstra_neo','primary_key'=>'id','where'=>['sasaran_renstra_neo.is_deleted'=>0,'renstra_neo.kd_wilayah'=>'user','renstra_neo.kd_opd'=>'user','renstra_neo.status'=>'aktif'],'join'=>[['table'=>'tujuan_renstra_neo','on'=>'tujuan_renstra_neo.id=sasaran_renstra_neo.tujuan_id'],['table'=>'misi_renstra_neo','on'=>'misi_renstra_neo.id=tujuan_renstra_neo.misi_id'],['table'=>'renstra_neo','on'=>'renstra_neo.id=misi_renstra_neo.renstra_id']],'dropdown'=>['value'=>'id','label'=>'nama_sasaran','label_fields'=>['kode_sasaran','nama_sasaran'],'searchable'=>['kode_sasaran','nama_sasaran']]];
 $profiles['program_renstra_dropdown']=['table'=>'program_renstra_neo','primary_key'=>'id','where'=>['program_renstra_neo.is_deleted'=>0,'renstra_neo.kd_wilayah'=>'user','renstra_neo.kd_opd'=>'user','renstra_neo.status'=>'aktif'],'join'=>[['table'=>'sasaran_renstra_neo','on'=>'sasaran_renstra_neo.id=program_renstra_neo.sasaran_id'],['table'=>'tujuan_renstra_neo','on'=>'tujuan_renstra_neo.id=sasaran_renstra_neo.tujuan_id'],['table'=>'misi_renstra_neo','on'=>'misi_renstra_neo.id=tujuan_renstra_neo.misi_id'],['table'=>'renstra_neo','on'=>'renstra_neo.id=misi_renstra_neo.renstra_id']],'dropdown'=>['value'=>'id','label'=>'uraian','label_fields'=>['kode_program','uraian'],'searchable'=>['kode_program','uraian']]];
