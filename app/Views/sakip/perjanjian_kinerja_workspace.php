@@ -64,6 +64,7 @@ $workspaceJson = json_encode($workspace, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_
       <div><h2 class="ui header"><i class="list alternate outline icon"></i><div class="content">Isi Lembar Perjanjian Kinerja</div></h2><p>Pilih indikator dari Renstra aktif; satuan dan target tahun aktif terisi otomatis. Bagian baris menentukan lembar PDF.</p></div>
       <?php if ($canEdit): ?><button class="ui green button" type="button" data-pk-add><i class="plus icon"></i>Tambah Baris</button><?php endif; ?>
     </div>
+    <p>Pagu mengikuti subkegiatan yang dipilih atau program pendukung IKU pada basis DPA/DPPA. Buka rincian subkegiatan untuk melihat kode kegiatan dan pagunya. Pagu program yang sama dapat mendukung lebih dari satu indikator.</p>
     <div data-pk-basis-warning></div>
     <div data-pk-sections><div class="ui active centered inline loader"></div></div>
   </div>

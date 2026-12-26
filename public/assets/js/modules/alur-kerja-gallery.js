@@ -111,8 +111,8 @@
       const term = search.value.trim().toLocaleLowerCase('id');
       const matches = (canvas, note = '') => !term || [canvas.title, categories.get(canvas.key).label, note,
         ...canvas.bands.map(band => band.name)].some(value => value.toLocaleLowerCase('id').includes(term));
-      const groupMode = group.querySelector('input').value;
-      const order = sort.querySelector('input').value;
+      const groupMode = group.value;
+      const order = sort.value;
       const kind = canvas => canvas.sub ? 'Subproses tertanam'
         : (graph.incoming.get(canvas.key)?.length ?? 0) > 1 ? 'Subproses bersama' : 'Diagram';
       const sections = new Map();
@@ -188,12 +188,8 @@
       shown = value;
       gallery.hidden = !value;
       workspace.hidden = value;
-      if (mode) window.jQuery(group).dropdown('set selected', mode);
-      const linkMode = group.querySelector('input').value === 'links';
-      for (const [button, active] of [[toggle, value && !linkMode], [linkToggle, value && linkMode]]) {
-        button.classList.toggle('active', active);
-        button.setAttribute('aria-pressed', String(active));
-      }
+      if (mode) group.value = mode;
+      updateButtons();
       if (value) render();
       else observer?.disconnect();
       const url = new URL(location.href);
@@ -202,29 +198,27 @@
       history.replaceState(history.state, '', url);
     }
 
-    const initialize = () => {
-      const $ = window.jQuery;
-      if (!root.isConnected) return;
-      $(group).dropdown({onChange: () => {
-        render();
-        const linkMode = group.querySelector('input').value === 'links';
-        for (const [button, active] of [[toggle, shown && !linkMode], [linkToggle, shown && linkMode]]) {
-          button.classList.toggle('active', active);
-          button.setAttribute('aria-pressed', String(active));
-        }
-      }});
-      $(sort).dropdown({onChange: render});
-      if (root.dataset.akView === 'grid') show(true);
-    };
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialize, {once: true});
-    else initialize();
+    function updateButtons() {
+      const linkMode = group.value === 'links';
+      for (const [button, active] of [[toggle, shown && !linkMode], [linkToggle, shown && linkMode]]) {
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+      }
+    }
+
+    group.addEventListener('change', () => {
+      updateButtons();
+      render();
+    });
+    sort.addEventListener('change', render);
+    if (root.dataset.akView === 'grid') show(true);
     search.addEventListener('input', render);
     gallery.addEventListener('click', event => {
       const card = event.target.closest('[data-ak-gallery-open]');
       if (card) open(card.dataset.akGalleryOpen);
     });
-    toggle.addEventListener('click', () => show(!(shown && group.querySelector('input').value !== 'links'), 'level'));
-    linkToggle.addEventListener('click', () => show(!(shown && group.querySelector('input').value === 'links'), 'links'));
+    toggle.addEventListener('click', () => show(!(shown && group.value !== 'links'), 'level'));
+    linkToggle.addEventListener('click', () => show(!(shown && group.value === 'links'), 'links'));
     const cleanup = new MutationObserver(() => {
       if (root.isConnected) return;
       observer?.disconnect();

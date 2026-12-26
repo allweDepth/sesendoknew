@@ -143,7 +143,10 @@ class KepegawaianController extends Controller
       $marks = implode(',', array_fill(0, count($scopeOpds), '?'));
       $rowParams = array_merge([$u['kd_wilayah'], $u['tahun']], $scopeOpds);
       $rows = $db->query("SELECT s.*,CASE WHEN (s.parent_id IS NULL AND s.parent_kd_opd IS NULL) OR LOWER(TRIM(COALESCE(s.nama_jabatan,''))) LIKE '%penanggung jawab%' OR LOWER(TRIM(COALESCE(s.nama_jabatan,''))) LIKE '%penanggungjawab%' THEN 'Kepala OPD' ELSE s.nama_jabatan END AS nama_jabatan_display,CONCAT_WS(' ',a.gelar_depan,a.nama,a.gelar) nama_pegawai,a.nip,CONCAT(s.kd_opd,':',s.id) struktur_key,CONCAT(COALESCE(s.parent_kd_opd,s.kd_opd),':',COALESCE(s.parent_id,0)) parent_key FROM struktur_jabatan_opd_neo s LEFT JOIN db_asn_pemda_neo a ON a.id=s.pegawai_id AND a.is_deleted=0 WHERE s.kd_wilayah=? AND s.tahun=? AND s.kd_opd IN ($marks) AND s.status_jabatan='AKTIF' AND s.berlaku_mulai<=CURDATE() AND (s.berlaku_sampai IS NULL OR s.berlaku_sampai>=CURDATE()) AND s.is_deleted=0 ORDER BY s.kd_opd,s.urutan,s.id", $rowParams)->fetchAll();
-      $employeeOpds = (($u['structure_scope'] ?? '') === 'regional') ? ['BUPATI', 'SETDA'] : [$u['kd_opd']];
+      $region = $db->query('SELECT uraian FROM wilayah_neo WHERE kode=? AND is_deleted=0 LIMIT 1', [$u['kd_wilayah']])->fetch();
+      $regionName = (string)($region['uraian'] ?? $u['kd_wilayah']);
+      $employeeOpds = (($u['structure_scope'] ?? '') === 'regional')
+        ? [RegionalLeadershipService::officeCode((string)$u['kd_wilayah'], $regionName), 'SETDA'] : [$u['kd_opd']];
       $marks = implode(',', array_fill(0, count($employeeOpds), '?'));
       $employees = $db->query("SELECT id,CONCAT_WS(' ',gelar_depan,nama,gelar) nama,nip,jabatan,kd_opd FROM db_asn_pemda_neo WHERE kd_wilayah=? AND kd_opd IN ($marks) AND is_deleted=0 AND disable=0 AND COALESCE(aktif,1)=1 ORDER BY nama", array_merge([$u['kd_wilayah']], $employeeOpds))->fetchAll();
       $jobParams=array_merge([$u['kd_wilayah']],$employeeOpds);
@@ -151,14 +154,13 @@ class KepegawaianController extends Controller
       $jobNames=[];
       foreach(array_merge(array_column($employees,'jabatan'),array_column(array_filter($rows,fn($r)=>in_array($r['kd_opd'],$employeeOpds,true)),'nama_jabatan'),array_column($jobRows,'jabatan'))as$name){$name=trim((string)$name);if($name!=='')$jobNames[mb_strtolower($name)]=$name;}
       natcasesort($jobNames);
-      $region = $db->query('SELECT uraian FROM wilayah_neo WHERE kode=? AND is_deleted=0 LIMIT 1', [$u['kd_wilayah']])->fetch();
       $officials = RegionalLeadershipService::officialsForYear(
         $db,
         (string)$u['kd_wilayah'],
         (int)$u['tahun'],
         date('Y-m-d')
       );
-      $titles = RegionalLeadershipService::titles($u['kd_wilayah'], $region['uraian'] ?? $u['kd_wilayah']);
+      $titles = RegionalLeadershipService::titles($u['kd_wilayah'], $regionName);
       $rows = RegionalLeadershipService::merge($rows, $officials, $titles, $u['kd_opd'], ($u['type_user'] ?? '') === 'admin_wilayah');
       foreach ($rows as &$row) {
         if (empty($row['jenis_pimpinan'])) $row['can_manage'] = $this->canManageStructure($u);

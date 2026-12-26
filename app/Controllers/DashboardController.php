@@ -70,6 +70,32 @@ class DashboardController extends Controller {
   }
   return ['schedules'=>$schedules,'unread'=>$unread];
  }
+ public function guide():void
+ {
+  if (!Auth::check()) {
+   http_response_code(401);
+   return;
+  }
+  if (($_GET['format']??'pdf')!=='pdf') {
+   http_response_code(404);
+   return;
+  }
+  $name='Panduan-Pengguna-seSendok.pdf';
+  $path=__DIR__.'/../../resources/documents/panduan/'.$name;
+  if (!is_readable($path)) {
+   http_response_code(404);
+   echo 'Berkas panduan tidak ditemukan.';
+   return;
+  }
+  if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
+  while (ob_get_level()>0) ob_end_clean();
+  header('Content-Type: application/pdf');
+  header('Content-Disposition: attachment; filename="'.$name.'"');
+  header('Content-Length: '.filesize($path));
+  header('Cache-Control: private, no-store');
+  if (($_SERVER['REQUEST_METHOD']??'GET')!=='HEAD') readfile($path);
+ }
+
  public function status():void
  {
   header('Content-Type: application/json;charset=UTF-8');

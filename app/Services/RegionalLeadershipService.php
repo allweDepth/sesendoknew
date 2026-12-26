@@ -4,10 +4,29 @@ class RegionalLeadershipService
 {
     public static function titles(string $code, string $region): array
     {
-        $parts = explode('.', $code);
-        $head = count($parts) === 1 ? 'Gubernur' : ((int)($parts[1] ?? 0) >= 71 || preg_match('/^KOTA\b/i', $region) ? 'Walikota' : 'Bupati');
-        $region = trim($region);
+        $head = match (self::officeCode($code, $region)) {
+            'GUBERNUR' => 'Gubernur',
+            'WALIKOTA' => 'Wali Kota',
+            default => 'Bupati',
+        };
+        $region = preg_replace('/^(?:Provinsi|Kab(?:upaten)?\.?|Kota)\s+/iu', '', trim($region));
         return ['kepala' => trim($head . ' ' . $region), 'wakil' => trim('Wakil ' . $head . ' ' . $region), 'sekda' => trim('Sekretaris Daerah ' . $region)];
+    }
+
+    public static function officeCode(string $code, string $region): string
+    {
+        $parts = explode('.', $code);
+        if (count($parts) === 1) return 'GUBERNUR';
+        return (int)$parts[1] >= 71 || preg_match('/^KOTA\b/i', trim($region)) ? 'WALIKOTA' : 'BUPATI';
+    }
+
+    public static function displayName(array $official, bool $includeDegrees = true): string
+    {
+        $name = trim((string)($official['nama_pejabat'] ?? ''));
+        if ($name === '' || !$includeDegrees) return $name;
+        $prefix = trim((string)($official['gelar_depan'] ?? ''));
+        $suffix = trim((string)($official['gelar_belakang'] ?? ''));
+        return trim($prefix.' '.$name).($suffix === '' ? '' : ', '.$suffix);
     }
 
     public static function activeOfficial($db,string $wilayah,int $year,string $role,string $date):?array
@@ -66,7 +85,7 @@ class RegionalLeadershipService
             $result[] = array_merge($official, [
                 'id' => 'wilayah-' . $role, 'jenis_pimpinan' => $role,
                 'nama_jabatan' => $title, 'nama_jabatan_display' => $title,
-                'nama_pegawai' => $official['nama_pejabat'] ?? $official['nama_pegawai'] ?? '',
+                'nama_pegawai' => isset($official['nama_pejabat']) ? self::displayName($official) : ($official['nama_pegawai'] ?? ''),
                 'is_inherited' => !empty($official['is_inherited']),
                 'tahun_sumber' => $official['tahun_sumber'] ?? $official['tahun'] ?? null,
                 'struktur_key' => 'wilayah:' . $role,
@@ -106,14 +125,33 @@ class RegionalLeadershipService
         $role = $input['jenis_pimpinan'] ?? '';
         if (!in_array($role, ['kepala', 'wakil', 'sekda'], true)) throw new InvalidArgumentException('Jenis pimpinan tidak valid');
         $data = [];
-        foreach (['nama_pejabat' => 255, 'nomor_sk_pengangkatan' => 150] as $field => $limit) {
+        foreach (['nama_pejabat' => 255, 'gelar_depan' => 100, 'gelar_belakang' => 100, 'nomor_sk_pengangkatan' => 150] as $field => $limit) {
+            if (in_array($field, ['gelar_depan', 'gelar_belakang'], true) && !array_key_exists($field, $input)) continue;
             $data[$field] = trim((string)($input[$field] ?? ''));
-            if ($data[$field] === '' || mb_strlen($data[$field]) > $limit) throw new InvalidArgumentException('Nama dan nomor SK wajib diisi sesuai batas panjang');
+            if (mb_strlen($data[$field]) > $limit || ($field === 'nama_pejabat' && $data[$field] === '')) {
+                throw new InvalidArgumentException('Nama lengkap wajib diisi. Periksa panjang nama, gelar, dan nomor SK.');
+            }
+        }
+        if (array_key_exists('sumber_verifikasi', $input)) {
+            $urls = preg_split('/\R/', trim((string)$input['sumber_verifikasi']), -1, PREG_SPLIT_NO_EMPTY);
+            $urls = array_values(array_unique(array_map('trim', $urls)));
+            $sources = implode("\n", $urls);
+            if (strlen($sources) > 10000) throw new InvalidArgumentException('Sumber verifikasi terlalu panjang.');
+            foreach ($urls as $url) {
+                if (!filter_var($url, FILTER_VALIDATE_URL) || parse_url($url, PHP_URL_SCHEME) !== 'https') {
+                    throw new InvalidArgumentException('Sumber verifikasi harus berupa alamat HTTPS.');
+                }
+            }
+            $data['sumber_verifikasi'] = $sources === '' ? null : $sources;
         }
         foreach (['tanggal_sk_pengangkatan', 'tmt_jabatan'] as $field) {
-            $value = (string)($input[$field] ?? '');
+            $value = trim((string)($input[$field] ?? ''));
+            if ($field === 'tanggal_sk_pengangkatan' && $value === '') {
+                $data[$field] = null;
+                continue;
+            }
             $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
-            if (!$date || $date->format('Y-m-d') !== $value) throw new InvalidArgumentException('Tanggal SK dan TMT harus tanggal yang valid');
+            if (!$date || $date->format('Y-m-d') !== $value) throw new InvalidArgumentException('Tanggal SK atau TMT tidak valid.');
             $data[$field] = $value;
         }
         $files = [];

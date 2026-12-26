@@ -139,14 +139,17 @@ $toolButton = static function (string $tool, string $label, string $asset, bool 
         <div><h2 class="ui small header" id="ak-gallery-heading">Galeri Diagram</h2><p data-ak-gallery-status role="status"></p></div>
         <div class="ui small icon input"><input type="search" data-ak-gallery-search aria-label="Cari diagram, level, atau lajur" placeholder="Cari diagram, level, atau lajur"><i class="search icon" aria-hidden="true"></i></div>
         <div class="ak-gallery-filters" aria-label="Pengaturan galeri">
-          <div class="ui small selection dropdown" data-ak-gallery-group aria-label="Kelompokkan diagram">
-            <input type="hidden" value="level"><i class="dropdown icon" aria-hidden="true"></i><div class="text">Level</div>
-            <div class="menu"><div class="item" data-value="level">Level</div><div class="item" data-value="file">Berkas</div><div class="item" data-value="type">Jenis</div><div class="item" data-value="links">Tautan</div></div>
-          </div>
-          <div class="ui small selection dropdown" data-ak-gallery-sort aria-label="Urutkan diagram">
-            <input type="hidden" value="file"><i class="dropdown icon" aria-hidden="true"></i><div class="text">Urutan File</div>
-            <div class="menu"><div class="item" data-value="file">Urutan File</div><div class="item" data-value="name">Nama</div><div class="item" data-value="type">Jenis</div></div>
-          </div>
+          <select class="ak-gallery-select" data-ak-gallery-group aria-label="Kelompokkan diagram">
+            <option value="level">Level</option>
+            <option value="file">Berkas</option>
+            <option value="type">Jenis</option>
+            <option value="links">Tautan</option>
+          </select>
+          <select class="ak-gallery-select" data-ak-gallery-sort aria-label="Urutkan diagram">
+            <option value="file">Urutan File</option>
+            <option value="name">Nama</option>
+            <option value="type">Jenis</option>
+          </select>
         </div>
       </header>
       <div class="ak-gallery-results" data-ak-gallery-results></div>

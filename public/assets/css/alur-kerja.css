@@ -267,7 +267,16 @@ body.dark-mode .ak-table small, body.dark-mode .ak-table td.ak-empty { color: #b
 .ak-gallery-heading p { margin: 0; }
 .ak-gallery-heading .ui.input input { min-width: 16rem; }
 .ak-gallery-filters { display: flex; flex-wrap: wrap; gap: .5rem; }
-.ak-gallery-filters .ui.selection.dropdown { min-width: 8.5rem; }
+.ak-gallery-select {
+  min-width: 8.5rem;
+  padding: .55rem .75rem;
+  color: inherit;
+  background: var(--ak-surface, #fff);
+  border: 1px solid var(--ak-border, #ccd5df);
+  border-radius: .35rem;
+  font: inherit;
+}
+.ak-gallery-select:focus-visible { outline: 2px solid #2185d0; outline-offset: 2px; }
 .ak-gallery-results { overflow: auto; min-height: 0; flex: 1; padding: 0 1rem 1rem; }
 .ak-gallery-group h3 { font-size: .9rem; margin: .9rem 0 .55rem; padding: .4rem .6rem; background: #7691aa20; border-radius: .35rem; }
 .ak-gallery-cards { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr)); }

@@ -36,9 +36,11 @@ class SakipController extends Controller
     {
         try {
             $id=(int)($_GET['id']??0);
-            $pdf=(new SakipReportService($_SESSION['user']??[]))->perjanjianKinerjaPdf($id);
+            $pdf=(new SakipReportService(Auth::scopedUser()))->perjanjianKinerjaPdf($id);
+            while (ob_get_level()>0) ob_end_clean();
             header('Content-Type: application/pdf');
             header('Content-Disposition: attachment; filename="perjanjian-kinerja-'.$id.'.pdf"');
+            header('Content-Length: '.strlen($pdf));
             echo $pdf;
         } catch (Throwable $e) { http_response_code(422); echo $e->getMessage(); }
         exit;

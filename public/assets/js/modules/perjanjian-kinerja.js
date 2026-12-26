@@ -30,6 +30,8 @@
 	};
 
 	const esc = value => $("<span>").text(String(value ?? "")).html();
+	const renderCellValue = value => esc(value === null || value === undefined || value === "" ? "-" : value);
+	const emptyRow = columns => `<tr>${'<td class="center aligned">-</td>'.repeat(columns)}</tr>`;
 	const money = value => new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 }).format(Number(value || 0));
 
 	class PerjanjianKinerjaWorkspace {
@@ -128,6 +130,22 @@
 
 		renderSections() {
 			const groups = this.data.details || [];
+			const displayBudget = row => {
+				const unassigned = Number(row.anggaran) === 0
+					&& ["renja", "rka", "dpa", "dppa"].includes(row.sumber_anggaran)
+					&& !String(row.kd_sub_keg ?? "").trim()
+					&& !String(row.program_kegiatan ?? "").trim();
+				return row.anggaran == null || row.anggaran === "" || unassigned ? "-" : `Rp ${money(row.anggaran)}`;
+			};
+			const displaySubactivities = row => {
+				const items = row.rincian_pagu || [];
+				if (!items.length) return renderCellValue(row.nama_sub_kegiatan || row.kd_sub_keg);
+				const label = row.kd_sub_keg ? renderCellValue(row.nama_sub_kegiatan) : `${items.length} subkegiatan`;
+				const detail = items.map(sub => `<li>
+					<strong>${esc(sub.kd_sub_keg)}</strong> ${sub.uraian !== sub.kd_sub_keg ? esc(sub.uraian) : ""}
+					<br><small>${esc(sub.kode_kegiatan)} ${esc(sub.nama_kegiatan || "")} · Rp ${money(sub.anggaran)}</small></li>`).join("");
+				return `<details><summary>${label}</summary><ul>${detail}</ul></details>`;
+			};
 			const root = $(this.root).find("[data-pk-sections]");
 			root.html(Object.entries(labels).map(([key, label]) => {
 				const rows = groups.filter(row => row.bagian === key);
@@ -137,14 +155,14 @@
 					<div class="pk-section-table"><table class="ui celled striped compact table"><thead><tr>
 						<th>No.</th><th>Sasaran / Aspek</th><th>Indikator Kinerja</th><th>Target</th><th>Satuan</th><th>Program / Kegiatan</th><th>Sub Kegiatan</th><th>Pagu</th>${this.canEdit ? "<th>Aksi</th>" : ""}
 					</tr></thead><tbody>${rows.length ? rows.map(row => `<tr>
-						<td>${esc(row.nomor_urut)}</td><td>${esc(row.sasaran_kinerja)}</td><td>${esc(row.indikator_kinerja)}</td>
-						<td>${esc(row.target)}</td><td>${esc(row.satuan)}</td><td>${esc(row.program_kegiatan || "—")}</td>
-						<td>${esc(row.nama_sub_kegiatan || row.kd_sub_keg || "—")}</td><td>Rp ${money(row.anggaran)}</td>
+						<td>${renderCellValue(row.nomor_urut)}</td><td>${renderCellValue(row.sasaran_kinerja)}</td><td>${renderCellValue(row.indikator_kinerja)}</td>
+						<td>${renderCellValue(row.target)}</td><td>${renderCellValue(row.satuan)}</td><td>${renderCellValue(row.program_kegiatan)}</td>
+						<td>${displaySubactivities(row)}</td><td>${displayBudget(row)}</td>
 						${this.canEdit ? `<td class="actions"><div class="ui mini basic buttons">
 							<button class="ui blue button" type="button" data-pk-edit="${Number(row.id)}" title="Edit"><i class="edit icon"></i></button>
 							<button class="ui red button" type="button" data-pk-delete="${Number(row.id)}" title="Hapus"><i class="trash icon"></i></button>
 						</div></td>` : ""}
-					</tr>`).join("") : `<tr><td colspan="${this.canEdit ? 9 : 8}" class="center aligned">Belum ada baris. ${this.canEdit ? "Klik Tambah Baris untuk mengisi lembar ini." : "Data belum diisi."}</td></tr>`}</tbody></table></div>
+					</tr>`).join("") : emptyRow(this.canEdit ? 9 : 8)}</tbody></table></div>
 				</section>`;
 			}).join(""));
 		}
@@ -152,8 +170,8 @@
 		renderBudget() {
 			const budget = this.data.budget || { rows: [], total: 0 };
 			const body = budget.rows?.length ? budget.rows.map((row, index) =>
-				`<tr><td>${index + 1}</td><td>${esc(row.kode_program)}</td><td>${esc(row.program_kegiatan)}</td><td class="right aligned">Rp ${money(row.anggaran)}</td></tr>`
-			).join("") : `<tr><td colspan="4" class="center aligned">Belum ada rincian ${esc(String(this.data.agreement.jenis_anggaran || "dpa").toUpperCase())} yang disetujui dan dikunci pada tahun aktif.</td></tr>`;
+				`<tr><td>${index + 1}</td><td>${renderCellValue(row.kode_program)}</td><td>${renderCellValue(row.program_kegiatan)}</td><td class="right aligned">${row.anggaran == null || row.anggaran === "" ? "-" : `Rp ${money(row.anggaran)}`}</td></tr>`
+			).join("") : emptyRow(4);
 			$(this.root).find("[data-pk-budget]").html(`<div class="pk-section-table"><table class="ui celled striped table"><thead><tr><th>No.</th><th>Kode Program</th><th>Program</th><th class="right aligned">Pagu</th></tr></thead><tbody>${body}${budget.rows?.length ? `<tr class="pk-budget-total"><td colspan="3" class="right aligned">TOTAL PAGU</td><td class="right aligned">Rp ${money(budget.total)}</td></tr>` : ""}</tbody></table></div>`);
 			const approval = budget.approval;
 			if (approval) $(this.root).find("[data-pk-budget]").prepend(`<div class="ui tiny positive message">Dokumen disahkan: ${esc(approval.nomor)} · ${esc(approval.tanggal)}</div>`);

@@ -8,6 +8,12 @@
   </div>
   <?php if (!$compactMessenger): ?><a class="ui button dash-link" href="/pesan-pribadi" data-spa="client" data-title="Pesan Pribadi"><i class="comments outline icon" aria-hidden="true"></i>Pesan Pribadi</a><?php endif; ?>
 </section>
+<?php if ($module==='utama'): ?>
+<section class="ui segment dash-panel" aria-labelledby="dashboard-guide-title">
+  <h2 class="ui small header" id="dashboard-guide-title"><i class="book icon" aria-hidden="true"></i><span class="content">Panduan Pengguna seSendok</span></h2>
+  <a class="ui primary button" href="<?= app_url('/dashboard/panduan') ?>" download><i class="file pdf outline icon" aria-hidden="true"></i>Unduh PDF</a>
+</section>
+<?php endif; ?>
 <?php if($compactMessenger): ?>
 <div class="ui sticky dashboard-messenger-notice">
   <div class="ui small icon info message">

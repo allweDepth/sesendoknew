@@ -88,6 +88,7 @@ return [
     |--------------------------------------------------------------------------
     */
   '/dashboard' => ['DashboardController', 'index'],
+  '/dashboard/panduan' => ['DashboardController', 'guide'],
   '/maps'       => ['MapsController', 'index'],
   '/maps/layers' => ['MapsController', 'layersPage'],
   '/maps/add' => ['MapsController', 'uploadPage'],

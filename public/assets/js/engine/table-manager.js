@@ -448,7 +448,9 @@ AMBIL LIMIT TERBARU DARI NAVBAR
 			}
 			columns.forEach((col) => {
 				let value = row[col.key] ?? "";
-				value = this.formatValue(value, col.format, col.options);
+				value = this.state.tbl === "perjanjian_kinerja_detail" && value === ""
+					? "-"
+					: this.formatValue(value, col.format, col.options);
 				if (["riwayat_jabatan","riwayat_pangkat"].includes(this.state.tbl)) {
 					if (col.key === "pegawai_id") value = this.escapeHtml(row.nama_pegawai || row.pegawai_id) + `<div class="ui small grey text">${this.escapeHtml(row.nip_pegawai || "")}</div>`;
 					if (col.key === "golongan") value = ["", "I", "II", "III", "IV"][Number(row.golongan)] || this.escapeHtml(row.golongan);

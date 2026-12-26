@@ -57,10 +57,15 @@ $scopeOpd = $scopeOpd ?? ''; ?>
   <div class="header" id="pimpinanTitle">Data Pimpinan Wilayah</div>
   <div class="content"><form class="ui form" id="pimpinanForm" enctype="multipart/form-data">
     <input type="hidden" name="jenis_pimpinan">
-    <div class="required field"><label>Nama Pejabat</label><input name="nama_pejabat" maxlength="255" required placeholder="Nama lengkap beserta gelar"></div>
-    <div class="required field"><label>Nomor SK</label><input name="nomor_sk_pengangkatan" maxlength="150" required></div>
+    <div class="required field"><label>Nama Lengkap</label><input name="nama_pejabat" maxlength="255" required placeholder="Contoh: H. Yaumil Ambo Djiwa"></div>
     <div class="two fields">
-      <div class="required field"><label>Tanggal SK</label><input type="date" name="tanggal_sk_pengangkatan" required></div>
+      <div class="field"><label>Gelar Depan</label><input name="gelar_depan" maxlength="100" placeholder="Contoh: Dr."></div>
+      <div class="field"><label>Gelar Belakang</label><input name="gelar_belakang" maxlength="100" placeholder="Contoh: S.H., M.H."></div>
+    </div>
+    <div class="field"><label>Nomor SK</label><input name="nomor_sk_pengangkatan" maxlength="150"></div>
+    <div class="field"><label>Sumber Verifikasi</label><textarea name="sumber_verifikasi" rows="2" maxlength="10000" placeholder="Satu alamat HTTPS per baris"></textarea></div>
+    <div class="two fields">
+      <div class="field"><label>Tanggal SK</label><input type="date" name="tanggal_sk_pengangkatan"></div>
       <div class="required field"><label>TMT/Berlaku Mulai</label><input type="date" name="tmt_jabatan" required></div>
     </div>
     <div class="field"><label>File SK (PDF, maksimal 5 MB)</label><input type="file" name="file_sk" accept="application/pdf"></div>
@@ -202,8 +207,8 @@ $scopeOpd = $scopeOpd ?? ''; ?>
       if (!x?.can_manage) return;
       const form = $('#pimpinanForm')[0];
       form.reset();
-      ['jenis_pimpinan','nomor_sk_pengangkatan','tanggal_sk_pengangkatan','tmt_jabatan'].forEach(key => $(form).find(`[name="${key}"]`).val(x[key] || ''));
-      $(form).find('[name="nama_pejabat"]').val(x.nama_pegawai || '');
+      ['jenis_pimpinan','gelar_depan','gelar_belakang','sumber_verifikasi','nomor_sk_pengangkatan','tanggal_sk_pengangkatan','tmt_jabatan'].forEach(key => $(form).find(`[name="${key}"]`).val(x[key] || ''));
+      $(form).find('[name="nama_pejabat"]').val(x.nama_pejabat ?? x.nama_pegawai ?? '');
       $('#pimpinanTitle').text(x.nama_jabatan);
       $('#pimpinanModal').modal('show');
     }).on('click.struktur', '#simpanPimpinan', function() {

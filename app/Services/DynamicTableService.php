@@ -12,6 +12,7 @@ require_once __DIR__ . '/ProcurementContractTypeService.php';
 require_once __DIR__ . '/AsnHistoryService.php';
 require_once __DIR__ . '/OpdMenuAccess.php';
 require_once __DIR__ . '/RegionalLeadershipService.php';
+require_once __DIR__ . '/PerformanceAgreementBudget.php';
 
 /**
  * ============================================================
@@ -914,15 +915,28 @@ AUDIT TRAIL (TIDAK DIUBAH)
       if (in_array($budgetSource, ['dpa', 'dppa'], true) && $agreement && $budgetSource !== ($agreement['jenis_anggaran'] ?? 'dpa')) {
         throw new FieldValidationException('sumber_anggaran','Sumber anggaran harus sama dengan basis DPA/DPPA pada dokumen Perjanjian Kinerja.');
       }
-      if (!empty($data['kd_sub_keg']) && in_array($budgetSource, ['renja', 'rka', 'dpa', 'dppa'], true)) {
-        $t = $budgetSource . '_neo';
-        $approvalFilter = in_array($budgetSource, ['dpa', 'dppa'], true) ? ' AND setujui=1 AND kunci=1' : '';
-        $sum = $this->db->query("SELECT COALESCE(SUM(jumlah),0) total,COUNT(*) jumlah_baris FROM `$t` WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND kd_sub_keg=? AND is_deleted=0$approvalFilter", [...$scope, $data['kd_sub_keg']])->fetch();
-        if (in_array($budgetSource, ['dpa', 'dppa'], true) && (int)($sum['jumlah_baris'] ?? 0) === 0) {
+      if (in_array($budgetSource, ['dpa', 'dppa'], true)) {
+        $program = !empty($data['iku_id']) ? $this->db->query(
+          'SELECT p.kode_program kode_program_renstra,p.uraian nama_program_renstra
+           FROM iku_opd_neo i JOIN program_renstra_neo p ON p.id=i.program_renstra_id AND p.is_deleted=0
+           WHERE i.id=? AND i.kd_wilayah=? AND i.kd_opd=? AND i.is_deleted=0',
+          [(int)$data['iku_id'],$scope[0],$scope[1]]
+        )->fetch() : null;
+        $resolver = new PerformanceAgreementBudget($this->db,$scope);
+        $resolved = $resolver->resolve($data + ($program ?: []), $budgetSource, $resolver->subactivities($budgetSource));
+        if (!empty($data['kd_sub_keg']) && !$resolved['rincian_pagu']) {
           throw new FieldValidationException('kd_sub_keg','Sub kegiatan belum memiliki rincian '.$budgetSource.' yang disetujui dan dikunci pada tahun aktif.');
         }
-        $data['anggaran'] = (float)($sum['total'] ?? 0);
+        $data['anggaran'] = $resolved['anggaran'] ?? null;
+        $data['program_kegiatan'] = $resolved['program_kegiatan'] ?? null;
+      } elseif (!empty($data['kd_sub_keg']) && in_array($budgetSource, ['renja', 'rka'], true)) {
+        $t = $budgetSource . '_neo';
+        $data['anggaran'] = $this->db->query(
+          "SELECT SUM(jumlah) FROM `$t` WHERE kd_wilayah=? AND kd_opd=? AND tahun=? AND kd_sub_keg=? AND is_deleted=0",
+          [...$scope, $data['kd_sub_keg']]
+        )->fetchColumn();
       }
+      if (($data['anggaran'] ?? null) === '') $data['anggaran'] = null;
     }
     if ($table === 'pengukuran_kinerja_neo' && !empty($data['perjanjian_kinerja_detail_id']) && ($data['target_periode'] ?? '') === '') {
       $r = $this->db->query('SELECT target FROM perjanjian_kinerja_detail_neo WHERE id=? AND kd_wilayah=? AND kd_opd=? AND tahun=? AND is_deleted=0 LIMIT 1', [(int)$data['perjanjian_kinerja_detail_id'], ...$scope])->fetch();
@@ -993,7 +1007,7 @@ AUDIT TRAIL (TIDAK DIUBAH)
               COALESCE(NULLIF(parent.uraian_kinerja,""),NULLIF(s.nama_sasaran,""),NULLIF(node.uraian_kinerja,""),i.nama_indikator) sasaran_kinerja,
               COALESCE(NULLIF(node.indikator,""),i.nama_indikator) indikator_kinerja,
               COALESCE(NULLIF(node.satuan,""),i.satuan) satuan_kinerja,
-              program.uraian program_kegiatan,node.id pohon_kinerja_id
+              program.kode_program kode_program_renstra,program.uraian nama_program_renstra,node.id pohon_kinerja_id
        FROM iku_opd_neo i
        LEFT JOIN renstra_neo rs ON rs.id=i.renstra_id AND rs.kd_wilayah COLLATE utf8mb4_general_ci=i.kd_wilayah COLLATE utf8mb4_general_ci
          AND rs.kd_opd COLLATE utf8mb4_general_ci=i.kd_opd COLLATE utf8mb4_general_ci AND rs.is_deleted=0
@@ -1004,7 +1018,7 @@ AUDIT TRAIL (TIDAK DIUBAH)
          ORDER BY status_aktif DESC,id DESC LIMIT 1
        ) active ON 1=1
        LEFT JOIN sasaran_renstra_neo s ON s.id=i.sasaran_renstra_id
-       LEFT JOIN program_renstra_neo program ON program.id=i.program_renstra_id
+       LEFT JOIN program_renstra_neo program ON program.id=i.program_renstra_id AND program.is_deleted=0
        LEFT JOIN pohon_kinerja_neo node ON node.id=(
          SELECT candidate.id FROM pohon_kinerja_neo candidate
          WHERE candidate.iku_id=i.id AND candidate.kd_wilayah=? AND candidate.kd_opd=? AND candidate.tahun=?
@@ -1020,6 +1034,8 @@ AUDIT TRAIL (TIDAK DIUBAH)
       ? (string)$agreement['jenis_anggaran']
       : 'dpa';
     $now = date('Y-m-d H:i:s');
+    $resolver = new PerformanceAgreementBudget($this->db,$scope);
+    $subactivities = $resolver->subactivities($basis);
     foreach ($ikus as $index => $iku) {
       $yearOffset = $scope[2] - (int)($iku['periode_mulai'] ?? 0) + 1;
       $target = $yearOffset >= 1 && $yearOffset <= 5 ? ($iku['target_t'.$yearOffset] ?? null) : null;
@@ -1038,14 +1054,17 @@ AUDIT TRAIL (TIDAK DIUBAH)
         'indikator_kinerja' => trim((string)$iku['indikator_kinerja']),
         'satuan' => trim((string)$iku['satuan_kinerja']),
         'target' => $missingTarget ? 0 : $target,
-        'program_kegiatan' => $iku['program_kegiatan'] ?: null,
-        'anggaran' => 0,
+        'program_kegiatan' => null,
+        'anggaran' => null,
         'sumber_anggaran' => $basis,
         'keterangan' => $missingTarget ? 'Target tahunan IKU belum tersedia; lengkapi sebelum penetapan.' : null,
         'is_deleted' => 0,
         'tgl_insert' => $now,
         'username_insert' => $this->user['username'] ?? 'system',
       ];
+      $resolved = $resolver->resolve($detail + $iku,$basis,$subactivities);
+      $detail['program_kegiatan'] = $resolved['program_kegiatan'];
+      $detail['anggaran'] = $resolved['anggaran'];
       $this->db->insert('perjanjian_kinerja_detail_neo', $detail);
     }
   }
